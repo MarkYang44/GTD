@@ -74,7 +74,7 @@ All Web batches share up to **3 worker slots**, including local audio extraction
 
 | Dependency | Purpose |
 | --- | --- |
-| Python 3.10+ and pip | Run the Web service and CLI |
+| Python 3.11+ and pip | Run the Web service and CLI with current YouTube support. Python 3.10 uses a legacy extractor. |
 | FFmpeg and ffprobe | Merge streams, inspect media, convert and extract audio |
 | aria2c (optional) | Bilibili turbo mode; standard downloads work without it |
 | Node.js 22 (development checks) | Run JavaScript regression harnesses |

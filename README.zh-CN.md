@@ -74,7 +74,7 @@ GTD 基于 [yt-dlp](https://github.com/yt-dlp/yt-dlp)、Flask 和 FFmpeg，为 Y
 
 | 依赖 | 用途 |
 | --- | --- |
-| Python 3.10+ 与 pip | 运行 Web 服务和命令行工具 |
+| Python 3.11+ 与 pip | 运行 Web 和 CLI，使用新版 YouTube 解析器。Python 3.10 仍可使用旧版解析器。 |
 | FFmpeg 与 ffprobe | 音视频合并、媒体检查、音频转换与提取 |
 | aria2c（可选） | Bilibili 极速模式；未安装时仍可使用标准下载 |
 | Node.js 22（开发检查） | 运行 JavaScript 回归脚本 |
