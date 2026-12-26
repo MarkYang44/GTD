@@ -151,12 +151,39 @@ export async function pickFile() {
   }
 }
 
+function folderKey(path) {
+  // Windows accepts both separators, and drive and UNC paths ignore case.
+  if (/^(?:[a-z]:[\\/]|\\\\)/i.test(path)) {
+    return path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  }
+  return path.replace(/\/+$/, "") || "/";
+}
+
+function useFolder(path) {
+  local.folder = folderKey(path) === folderKey(defaultFolder()) ? "" : path;
+  if (local.error?.code === "INVALID_DOWNLOAD_DIR") local.error = null;
+  render();
+}
+
+function recentFolders(current) {
+  // Batch summaries persist across launches and already arrive newest first.
+  const seen = new Set([current, defaultFolder()].filter(Boolean).map(folderKey));
+  const folders = [];
+  for (const { download_dir: path } of state.batches) {
+    if (typeof path !== "string" || !path.trim()) continue;
+    const key = folderKey(path);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    folders.push(path);
+    if (folders.length === 3) break;
+  }
+  return folders;
+}
+
 async function chooseFolder() {
   try {
     const location = await pickPath("folder", folder() || undefined);
-    if (!location) return;
-    local.folder = location === defaultFolder() ? "" : location;
-    render();
+    if (location) useFolder(location);
   } catch (error) {
     showError(errorParts(error, state.language));
   }
@@ -224,13 +251,20 @@ function tracksMenu() {
 
 function folderMenu() {
   const current = folder();
+  const recent = recentFolders(current);
   return {
     label: t("outputFolder"),
+    className: "folder-menu",
     items: [
       { type: "heading", label: current, mono: true, title: current },
       { label: t("chooseFolderEllipsis"), icon: "folder", run: chooseFolder },
-      local.folder ? { label: t("useDefaultFolder"), hint: defaultFolder(), icon: "undo", run: () => { local.folder = ""; render(); } } : null,
+      local.folder ? { label: t("useDefaultFolder"), hint: defaultFolder(), title: defaultFolder(), icon: "undo", run: () => useFolder(defaultFolder()) } : null,
       { label: t("openFolder"), icon: "external", disabled: !current, run: () => reveal(current).catch(error => showError(errorParts(error, state.language))) },
+      recent.length ? { type: "separator" } : null,
+      recent.length ? { type: "heading", label: t("recentFolders") } : null,
+      ...recent.map(path => ({
+        label: basename(path), hint: path, title: path, icon: "folder", run: () => useFolder(path),
+      })),
     ],
   };
 }

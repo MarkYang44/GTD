@@ -109,6 +109,7 @@ const copy = {
   turboChecking: ["Checking for aria2c…", "正在检测 aria2c…"],
   turboOffline: ["Available once the service is running", "服务就绪后可用"],
   outputFolder: ["Output folder", "输出文件夹"],
+  recentFolders: ["Recent folders", "最近使用的文件夹"],
   chooseFolderEllipsis: ["Choose folder…", "选择文件夹…"],
   useDefaultFolder: ["Use default folder", "使用默认文件夹"],
   openFolder: ["Open folder", "打开文件夹"],

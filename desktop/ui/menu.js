@@ -89,6 +89,7 @@ function buildEntry(item) {
   node.type = "button";
   node.tabIndex = -1;
   node.setAttribute("role", role);
+  if (item.title) node.title = item.title;
   if (item.danger) node.dataset.danger = "true";
   const mark = element("span", "menu-mark");
   if (role !== "menuitem") mark.append(icon("check"));

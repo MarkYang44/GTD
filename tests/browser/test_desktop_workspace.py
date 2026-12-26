@@ -354,6 +354,37 @@ class DesktopWorkspaceTest(unittest.TestCase):
         page.get_by_role("searchbox", name="Search batches").fill("nothing like this")
         expect(page.get_by_text("No batches match “nothing like this”.")).to_be_visible()
 
+    def test_recent_folders_from_history_are_shared_and_do_not_change_the_default(self):
+        paths = ["/media/GTD/", "/media/素材", "/media/素材/", "D:\\Clips", "d:/clips/",
+                 "/other/素材", "/older/Archive"]
+        bridge = BRIDGE.replace("return {batches: [", """return {batches: [
+          ...%s.map((download_dir, i) => ({
+            id: 'history' + i, download_dir, all_done: true, created_at: 1700000000 - i, total: 1,
+          })),""" % json.dumps(paths)).replace("switch (args.path) {", """
+          if (args.path.startsWith('/api/batch/history')) return {all_done: true, tasks: []};
+          switch (args.path) {""")
+        page = self.open(bridge, {"width": 680, "height": 550})
+        folder = page.locator("#composer-folder")
+        folder.click()
+        menu = page.get_by_role("menu", name="Output folder")
+        expect(menu.get_by_text("Recent folders")).to_be_visible()
+        expect(menu.locator(".menu-hint")).to_have_text([paths[1], paths[3], paths[5]])
+        menu.get_by_title(paths[5], exact=True).click()
+        expect(folder).to_have_attribute("aria-label", "Output folder: /other/素材")
+        page.get_by_role("radio", name="Audio").check(force=True)
+        links = page.get_by_role("textbox", name="Links or share text")
+        links.fill("https://youtu.be/solo")
+        links.press("Enter")
+        expect(page.get_by_text("Added 1 task.")).to_be_visible()
+        self.assertEqual(self.call_body("/api/download", page)["download_dir"], paths[5])
+        self.assertIsNone(self.call_body("/api/desktop/settings", page))
+        folder.click()
+        menu.get_by_role("menuitem", name=re.compile("^Use default folder")).click()
+        expect(folder).to_have_attribute("aria-label", "Output folder: /media/GTD")
+        page.reload()
+        folder.click()
+        expect(menu.get_by_title(paths[1], exact=True)).to_be_visible()
+
     def test_composer_adds_single_links_directly_and_takes_paste_and_drops(self):
         page = self.page
         page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin="https://gtd.test")
