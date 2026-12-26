@@ -112,10 +112,16 @@ def classify_download_error(
             False,
             detail,
         )
-    if any(
-        marker in message
-        for marker in ("login", "sign in", "http error 403", "private")
-    ):
+    requires_login = any(marker in message for marker in ("login", "sign in", "private"))
+    if platform == "youtube" and "http error 403" in message and not requires_login:
+        return _info(
+            "MEDIA_FORBIDDEN",
+            "YouTube 拒绝了媒体请求（403）",
+            "请重试以刷新媒体链接。若仍失败，请确认浏览器能正常播放该视频",
+            True,
+            detail,
+        )
+    if requires_login or "http error 403" in message:
         return _info(
             "AUTH_REQUIRED",
             "当前凭证无法访问该内容",

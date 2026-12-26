@@ -113,6 +113,9 @@ def build_ydl_options(
 
     if platform == YOUTUBE:
         options.update(media_sources.youtube_js_options(hooks.node_path()))
+        # A listed stream can return 403 even for a public video. Let yt-dlp
+        # probe candidates in quality order before committing to either track.
+        options["check_formats"] = "selected"
     elif platform == INSTAGRAM:
         options.update(
             {

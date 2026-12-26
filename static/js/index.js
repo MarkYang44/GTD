@@ -58,6 +58,7 @@
     RATE_LIMITED: ['请求过于频繁', 'Too many requests', '请稍后再重试，并避免同时提交大量链接', 'Retry later and avoid submitting many links at once'],
     MEMBERSHIP_REQUIRED: ['该内容需要会员权限', 'This content requires a membership', '请确认当前 Cookie 对应账号拥有访问权限', 'Make sure the account associated with your cookies can access this content'],
     AUTH_REQUIRED: ['当前凭证无法访问该内容', 'Your current credentials cannot access this content', '请更新对应平台 Cookie 后重试', 'Update the cookies for this platform and retry'],
+    MEDIA_FORBIDDEN: ['YouTube 拒绝了媒体请求（403）', 'YouTube refused the media request (403).', '请重试以刷新媒体链接。若仍失败，请确认浏览器能正常播放该视频', 'Retry to refresh the media links. If it still fails, check playback in your browser.'],
     GEO_RESTRICTED: ['该内容受到版权或地区限制', 'This content has copyright or regional restrictions', '请确认当前地区允许访问该内容', 'Check whether this content is available in your region'],
     FORMAT_UNAVAILABLE: ['源站没有可用的目标格式', 'The requested format is unavailable at the source', '请选择其他输出格式或更换链接', 'Choose another output format or URL'],
     ARIA2_FAILED: ['aria2c 极速下载失败', 'aria2c turbo download failed', '请重试；程序会按现有规则降级到标准模式', 'Retry; the app will fall back to standard mode when applicable'],

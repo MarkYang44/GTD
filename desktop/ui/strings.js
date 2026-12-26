@@ -348,6 +348,7 @@ const englishErrors = {
   RATE_LIMITED: ["The source is limiting requests.", "Try again later or submit fewer links at a time."],
   MEMBERSHIP_REQUIRED: ["This content requires a membership.", "Check the access of the account associated with your cookies."],
   AUTH_REQUIRED: ["The source requires valid credentials.", "Import fresh cookies for this platform and try again."],
+  MEDIA_FORBIDDEN: ["YouTube refused the media request (403).", "Retry to refresh the media links. If it still fails, check playback in your browser."],
   GEO_RESTRICTED: ["The source restricts access to this content.", "Check whether it is available in your region."],
   FORMAT_UNAVAILABLE: ["The requested format is unavailable.", "Choose another format or URL."],
   ARIA2_FAILED: ["The aria2c transfer failed.", "Retry or turn off turbo mode."],
