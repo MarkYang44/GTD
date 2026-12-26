@@ -48,3 +48,13 @@ jobs:
         run: python -m playwright install chromium
       - name: Browser regression tests
         run: python -m unittest discover -s tests/browser -p "test_*.py"
+      - name: Render desktop, tablet and mobile layouts
+        if: matrix.python == '3.13'
+        run: python scripts/visual_review.py
+      - name: Save visual review
+        if: always() && matrix.python == '3.13'
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-review-${{ runner.os }}
+          path: artifacts/visual/latest/
+          retention-days: 14

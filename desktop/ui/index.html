@@ -55,7 +55,7 @@
         <img src="./brand.png" alt="" width="34" height="34">
         <div class="brand-copy"><strong>GTD</strong><span>Desktop</span></div>
       </div>
-      <button class="new-download" id="new-download" type="button" data-keys="N" data-tip="newDownloadTip">
+      <button class="new-download" id="new-download" data-label="newDownload" type="button" data-keys="N" data-tip="newDownloadTip">
         <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span class="nav-label" data-copy="newDownload">New download</span><kbd class="button-keys" aria-hidden="true"></kbd>
       </button>
       <nav class="nav" aria-label="Library" data-label="navigation">
@@ -70,7 +70,7 @@
         <button type="button" data-view="batches" data-keys="6"><svg class="icon nav-icon" aria-hidden="true"><use href="#i-layers"/></svg><span class="nav-label" data-copy="batches">Batches</span><span class="nav-count quiet" id="count-batches" hidden></span></button>
       </nav>
       <div class="sidebar-foot">
-        <button type="button" class="nav-button" data-view="settings" data-keys=","><svg class="icon nav-icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="nav-label" data-copy="settings">Settings</span></button>
+        <button type="button" class="nav-button" data-label="settings" data-view="settings" data-keys=","><svg class="icon nav-icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="nav-label" data-copy="settings">Settings</span></button>
         <p class="status-line"><span class="status-dot" id="status-dot"></span><span class="status-text" id="status-text" role="status">Starting desktop service…</span><span class="status-version" id="status-version"></span></p>
       </div>
     </aside>
@@ -95,7 +95,7 @@
           </div>
           <label class="search-field header-search">
             <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
-            <input id="downloads-search" type="search" spellcheck="false" autocomplete="off" data-placeholder="searchDownloads" data-label="searchDownloads" placeholder="Search downloads">
+            <input id="downloads-search" type="search" spellcheck="false" autocomplete="off" data-placeholder="search" data-label="searchDownloads" placeholder="Search">
             <kbd class="search-keys" id="search-keys" aria-hidden="true"></kbd>
           </label>
         </header>
@@ -148,7 +148,7 @@
           </div>
           <label class="search-field header-search">
             <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
-            <input id="batches-search" type="search" spellcheck="false" autocomplete="off" data-placeholder="searchBatches" data-label="searchBatches" placeholder="Search batches">
+            <input id="batches-search" type="search" spellcheck="false" autocomplete="off" data-placeholder="search" data-label="searchBatches" placeholder="Search">
             <kbd class="search-keys" id="batch-search-keys" aria-hidden="true"></kbd>
           </label>
         </header>

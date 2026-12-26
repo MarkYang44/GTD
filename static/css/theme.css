@@ -49,29 +49,34 @@ header.topbar .topbar-inner { height: auto; min-height: 68px; padding-block: 10p
 header.topbar .topbar-actions { flex-wrap: wrap; }
 
 /* Brand accents stay Petronas green; ink is darker for legibility on white. */
+/* Generated from design/tokens.json. Run python scripts/design_tokens.py --fix */
 :root[data-theme="light"] {
   color-scheme: light;
   --background: #edf2f0;
-  --background-deep: #f5f7f6;
+  --background-deep: #f5f5f7;
   --surface: #ffffff;
   --surface-hover: #edf4f1;
-  --foreground: #182825;
-  --muted: #596c66;
-  --muted-strong: #3e554e;
-  --border: rgba(24, 60, 49, .14);
+  --foreground: #1d1d1f;
+  --muted: #606068;
+  --muted-strong: #434348;
+  --border: #e5e5ea;
   --border-strong: rgba(0, 123, 117, .38);
   --success: #087c61;
   --danger: #b42343;
   --warning: #865600;
   --accent-ink: #00756f;
   --field: #fafcfb;
+  --primary: #00765d;
+  --on-primary: #fff;
 }
+/* End design tokens */
+
 [data-theme="light"] body {
-  background: radial-gradient(ellipse at 15% 0%, rgba(0, 155, 149, .035), transparent 48rem), var(--background-deep);
+  background: var(--background-deep);
 }
 [data-theme="light"] .topbar.is-scrolled { background: rgba(245, 247, 246, .92); }
 [data-theme="light"] :is(.card, .task-panel, .collection-preview, .circuit-card, .guide-document, .guide-toc-inner, .video-card, .shot) {
-  box-shadow: 0 4px 24px rgba(24, 60, 49, .045);
+  box-shadow: var(--shadow-card-light, 0 4px 24px rgba(24, 60, 49, .045));
 }
 [data-theme="light"] :is(.recommendation, .guide-markdown pre) { background: var(--field); }
 [data-theme="light"] :is(.url-input, .download-location-input)::placeholder { color: var(--muted); }
@@ -84,7 +89,7 @@ header.topbar .topbar-actions { flex-wrap: wrap; }
 /* Photo captions retain their dark scrims and light ink in either theme. */
 [data-theme="light"] :is(.video-overlay, .video-play) { color: #f2f7f6; }
 [data-theme="light"] .shot-caption { color: #cad8d5; }
-@media (max-width: 600px) {
+/* bp:compact */ @media (max-width: 600px) {
   html { scroll-padding-top: 140px; }
   header.topbar .topbar-inner { flex-wrap: wrap; gap: 4px; }
   header.topbar .topbar-actions { width: 100%; gap: 4px 8px; justify-content: space-between; }
@@ -95,7 +100,7 @@ header.topbar .topbar-actions { flex-wrap: wrap; }
 @media (prefers-reduced-motion: reduce) {
   .theme-toggle-thumb { transition: none; }
 }
-@media (max-width: 420px) {
+/* bp:phone */ @media (max-width: 420px) {
   header.topbar .topbar-actions { gap: 4px; }
   header.topbar .topbar-link { font-size: 11px; padding-inline: 8px; }
   header.topbar .language-toggle, .theme-toggle { font-size: 10px; gap: 4px; }

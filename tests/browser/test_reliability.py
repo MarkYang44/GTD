@@ -257,14 +257,17 @@ class BrowserReliabilityTests(unittest.TestCase):
                         self.assertEqual(self.page.locator('h1').first.evaluate("el=>getComputedStyle(el).fontStyle"), 'italic')
                         self.assertIn('Palatino UI Italic', self.page.locator('.guide-intro').evaluate("el=>getComputedStyle(el).fontFamily"))
                     elif route == '/':
-                        self.assertIn('Cormorant Garamond', heading_font)
-                        self.assertEqual(self.page.locator('h1').first.evaluate("el=>getComputedStyle(el).fontStyle"), 'italic')
+                        self.assertEqual(heading_font, styles['font'])
+                        self.assertEqual(self.page.locator('h1').first.evaluate("el=>getComputedStyle(el).fontStyle"), 'normal')
+                        self.assertEqual(self.page.locator('h1').first.evaluate("el=>getComputedStyle(el).fontWeight"), '700')
                     else:
                         self.assertIn('Palatino UI Italic', heading_font)
                     if route == '/kozekilmu/tracks':
                         self.assertIn('Palatino UI Italic', self.page.locator('.circuit-content h2').first.evaluate("el=>getComputedStyle(el).fontFamily"))
                     if route == '/':
-                        for selector in ('.hero-kicker', '.hero-description', '.metric-value', '.footer'):
+                        for selector in ('.hero-kicker', '.hero-description'):
+                            self.assertEqual(styles['font'], self.page.locator(selector).first.evaluate("el=>getComputedStyle(el).fontFamily"))
+                        for selector in ('.metric-value', '.footer'):
                             self.assertIn('Palatino UI Italic', self.page.locator(selector).first.evaluate("el=>getComputedStyle(el).fontFamily"))
                         self.assertTrue(self.page.locator('#videoUrls').evaluate("el=>getComputedStyle(el).fontFamily").startswith('-apple-system'))
                     self.assertEqual(styles['accent'], '#00a19b')
@@ -400,9 +403,9 @@ class BrowserReliabilityTests(unittest.TestCase):
                 expect(self.page.locator('html')).to_have_attribute('data-theme', 'light')
                 expect(self.page.locator('#theme-toggle')).to_be_checked()
                 style = self.page.locator('body').evaluate("el=>{const s=getComputedStyle(el);return {bg:s.backgroundColor,color:s.color,primary:s.getPropertyValue('--primary').trim(),scheme:s.colorScheme}}")
-                self.assertEqual(style['bg'], 'rgb(245, 247, 246)')
-                self.assertEqual(style['color'], 'rgb(24, 40, 37)')
-                self.assertEqual(style['primary'], '#009b95')
+                self.assertEqual(style['bg'], 'rgb(245, 245, 247)')
+                self.assertEqual(style['color'], 'rgb(29, 29, 31)')
+                self.assertEqual(style['primary'], '#00765d')
                 self.assertEqual(style['scheme'], 'light')
                 self.assertLessEqual(self.page.evaluate('document.documentElement.scrollWidth'), width)
                 for selector in ('.topbar-actions', '.theme-toggle', '.language-toggle'):

@@ -763,36 +763,39 @@ assert.deepStrictEqual(
     def test_frontend_applies_display_editorial_and_ui_typography(self):
         css = frontend_style_source()
 
-        # Three roles: Cormorant display, Palatino editorial accents, system UI text.
+        # Keep the signature distinct and use system typography for the heading and controls.
         self.assertIn('@font-face {', css)
         self.assertIn('font-family: "Palatino UI Italic";', css)
         self.assertIn('local("Palatino Italic")', css)
         self.assertIn('local("Palatino-Italic")', css)
-        self.assertIn('--ui-font: -apple-system, BlinkMacSystemFont,', css)
+        self.assertIn('--font: -apple-system, BlinkMacSystemFont,', css)
+        self.assertIn('--ui-font: var(--font);', css)
         self.assertIn('--editorial-font: "Palatino UI Italic", Palatino,', css)
         self.assertIn('--display-font: "Cormorant Garamond", Georgia, serif;', css)
         self.assertIn("font-family: var(--ui-font);", css_rule(css, "body"))
 
         brand_rule = css_rule(css, ".brand")
         for declaration in ("font-family: var(--display-font);", "font-style: italic;",
-                            "font-weight: 400;", "font-size: 17px;"):
+                            "font-weight: 400;", "font-size: var(--type-section);"):
             self.assertIn(declaration, brand_rule)
-        self.assertIn(".brand { font-size: 15px; }", css)
+        self.assertIn(".brand { font-size: var(--type-subtitle); }", css)
 
         hero_title_rule = css_rule(css, ".hero h1")
-        for declaration in ("font-family: var(--display-font);", "font-style: italic;",
-                            "font-weight: 400;", "font-size: clamp(40px, 5vw, 64px);"):
+        for declaration in ("font-family: var(--ui-font);", "font-weight: var(--weight-title);",
+                            "font-size: var(--type-hero);"):
             self.assertIn(declaration, hero_title_rule)
-        self.assertIn(".hero h1 { font-size: 40px; }", css)
-
-        for selector in (".hero-kicker", ".hero-description", ".metric-label", ".metric-value", ".footer"):
-            with self.subTest(selector=selector):
-                self.assertIn("font-family: var(--editorial-font);", css_rule(css, selector))
-        self.assertIn("font-size: 11px;", css_rule(css, ".hero-kicker"))
+        for selector in (".hero-kicker", ".hero-description"):
+            self.assertIn("font-family: var(--ui-font);", css_rule(css, selector))
+        for selector in (".metric-label", ".metric-value", ".footer"):
+            self.assertIn("font-family: var(--editorial-font);", css_rule(css, selector))
+        self.assertIn("font-size: var(--type-micro);", css_rule(css, ".hero-kicker"))
 
     def test_text_stays_legible_at_twelve_pixels_or_more(self):
-        sizes = [int(size) for size in re.findall(r"font-size:\s*(\d+)px", frontend_style_source())]
-        # Badges, the kicker and the footer signature use 11px; everything else is 12px or larger.
+        # Count each usage, including repeats, without counting unused desktop-only tokens.
+        css = frontend_style_source()
+        scale = dict(re.findall(r"--(type-[\w-]+):\s*([^;]+);", css))
+        resolved = re.sub(r"var\(--(type-[\w-]+)\)", lambda match: scale[match[1]], css)
+        sizes = [int(size) for size in re.findall(r"font-size:\s*(?:clamp\()?(\d+)px", resolved)]
         self.assertGreaterEqual(min(sizes), 11)
         self.assertLessEqual(sizes.count(11), 4)
 

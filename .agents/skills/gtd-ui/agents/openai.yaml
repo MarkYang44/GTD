@@ -1,0 +1,6 @@
+interface:
+  display_name: "GTD 界面设计与审查"
+  short_description: "按项目规范实现页面，检查三种尺寸的布局和截图并修复问题"
+  default_prompt: "使用 $gtd-ui 根据 GTD 设计规范开发页面，实际渲染、审查并修复。"
+policy:
+  allow_implicit_invocation: true

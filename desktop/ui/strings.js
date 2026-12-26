@@ -24,6 +24,7 @@ const copy = {
   connectionLost: ["Lost contact with the download service. Retrying…", "与下载服务的连接中断，正在重试…"],
   technicalDetails: ["Technical details", "技术细节"],
 
+  search: ["Search", "搜索"],
   searchDownloads: ["Search downloads", "搜索下载"],
   searchBatches: ["Search batches", "搜索批次"],
   searchResults: [{ one: "1 result", other: "{count} results" }, "{count} 个结果"],

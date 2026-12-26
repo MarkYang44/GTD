@@ -211,6 +211,16 @@ GTD uses Python, Flask/Jinja, and plain HTML/CSS/JavaScript, with no frontend bu
 
 See the [architecture and safe refactoring guide](docs/ARCHITECTURE.md) for module boundaries, the application factory lifecycle, and compatibility contracts.
 
+Before changing UI, read the [design guide](DESIGN.md), [tokens](design/tokens.json) and [GTD UI skill](.agents/skills/gtd-ui/SKILL.md). The visual review runs against the desktop frontend and Flask templates with temporary data. Install the browser dependencies below first.
+
+```bash
+python scripts/visual_review.py --output artifacts/visual/before
+# Edit tokens and component styles, then regenerate and check
+python scripts/visual_review.py --fix
+```
+
+Review `artifacts/visual/latest/index.html` at desktop, tablet and mobile widths. Fix layout defects in the source and rerun the review. The script rewrites only generated CSS blocks and annotated breakpoints. CI checks for drift and uploads screenshots and JSON results on both operating systems.
+
 | Entry point / directory | Responsibility |
 | --- | --- |
 | `app.py` / `main.py` | Web / CLI entry points |
