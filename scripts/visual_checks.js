@@ -28,7 +28,7 @@
     if (context.measureText(input.placeholder).width > available) issues.add(input.id + " clipped placeholder");
     if (el.clientWidth < 90) issues.add(name(el) + " too narrow");
   }
-  for (const el of all(".view-titles h1, .group-label")) {
+  for (const el of all(".view-titles h1, .group-label, #new-download .nav-label, #new-download .button-keys")) {
     if (el.scrollWidth > el.clientWidth + 1 || el.offsetHeight > 1.9 * parseFloat(getComputedStyle(el).fontSize))
       issues.add(name(el) + " squeezed heading");
   }

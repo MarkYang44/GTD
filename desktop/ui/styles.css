@@ -251,11 +251,11 @@ kbd {
 .new-download {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: var(--space-6);
   width: 100%;
   min-height: 38px;
   margin-bottom: var(--space-20);
-  padding: var(--space-6) var(--space-10);
+  padding: var(--space-6) var(--space-8);
   border: 1px solid var(--line);
   border-radius: var(--radius-menu);
   background: var(--menu);
@@ -268,7 +268,7 @@ kbd {
 }
 .new-download:active { transform: scale(.97); }
 .new-download .icon { width: 17px; height: 17px; }
-.button-keys { margin-inline-start: auto; border-color: transparent; background: transparent; color: var(--muted); }
+.button-keys { flex: none; margin-inline-start: auto; padding: 0; border: 0; background: transparent; color: var(--muted); }
 .nav { display: flex; flex-direction: column; gap: var(--space-2); }
 .nav-heading { padding: 0 var(--space-10) var(--space-6); color: var(--subtle); font-size: var(--type-caption); font-weight: var(--weight-label); }
 .nav button, .nav-button {
@@ -291,6 +291,7 @@ kbd {
 .nav button[aria-current="page"], .nav-button[aria-current="page"] { background: var(--selection); color: var(--foreground); font-weight: var(--weight-label); }
 .nav-icon { width: var(--task-mark); height: var(--task-mark); color: var(--accent); }
 .nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.new-download .nav-label { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
 .nav-count {
   min-width: 22px;
   margin-inline-start: auto;

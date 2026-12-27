@@ -763,6 +763,18 @@ class DesktopWorkspaceTest(unittest.TestCase):
         expect(page.locator("#status-text")).to_have_text("Service ready")
         expect(page.get_by_text("Capture. Convert. Keep.")).to_be_visible()
 
+    def test_new_download_keeps_english_label_and_ctrl_shortcut(self):
+        page = self.open(BRIDGE + "Object.defineProperty(navigator, 'platform', {value: 'Win32'});",
+                         viewport={"width": 901, "height": 760})
+        label = page.locator("#new-download .nav-label")
+        keys = page.locator("#new-download .button-keys")
+        expect(label).to_have_text("New download")
+        expect(keys).to_have_text("Ctrl+N")
+        for field in (label, keys):
+            expect(field).to_be_visible()
+            self.assertTrue(field.evaluate("""el => el.scrollWidth <= el.clientWidth + 1 &&
+                el.offsetHeight < 1.9 * parseFloat(getComputedStyle(el).fontSize)"""))
+
     def test_compact_window_does_not_overflow(self):
         page = self.open(RICH_BRIDGE)
         for width, height in ((680, 550), (610, 520)):
