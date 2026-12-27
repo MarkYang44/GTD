@@ -46,7 +46,7 @@ case "$(uname -s)/$(uname -m)" in
   MINGW*/x86_64|UCRT*/x86_64)
     jobs=${GTD_BUILD_JOBS:-$(nproc)}
     suffix=.exe
-    ffmpeg_flags=(--enable-schannel --extra-ldflags=-static-libgcc)
+    ffmpeg_flags=(--enable-schannel "--extra-ldflags=-static -static-libgcc")
     aria_tls=--with-wintls
     aria_static=yes
     tool_ldflags='-static -static-libgcc -static-libstdc++'
@@ -92,11 +92,15 @@ fi
     --disable-doc --disable-ffplay --disable-devices --enable-indev=lavfi \
     --enable-libmp3lame --enable-zlib \
     "${ffmpeg_flags[@]}" --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib"
-  make -j"$jobs" ffmpeg"$suffix" ffprobe"$suffix"
   if [[ $suffix == .exe ]]; then
+    # Only FFmpeg's own libraries use DLL import archives. Resolve zlib
+    # and MinGW support libraries statically, without relying on MSYS2.
+    make -j"$jobs" ffmpeg.exe ffprobe.exe 'LD_LIB=-l:lib%.dll.a'
     binaries=(ffmpeg.exe ffprobe.exe libav*/*-[0-9]*.dll libsw*/*-[0-9]*.dll)
     strip --strip-unneeded "${binaries[@]}"
+    objdump -p "${binaries[@]}" | awk '/file format/ {file=$1} /DLL Name:/ {print file, $NF}'
   else
+    make -j"$jobs" ffmpeg ffprobe
     binaries=(ffmpeg ffprobe libav*/*.[0-9]*.dylib libsw*/*.[0-9]*.dylib)
     strip -x "${binaries[@]}"
     for file in "${binaries[@]}"; do codesign --force --sign - "$file"; done
