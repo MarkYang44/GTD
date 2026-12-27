@@ -15,6 +15,7 @@ TARGETS = {
     "static/css/index.css": "web",
     "static/css/theme.css": "light",
     "static/css/extract_audio.css": None,
+    "desktop/ui/media-tools.css": None,
 }
 
 

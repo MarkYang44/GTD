@@ -4,7 +4,7 @@
 
 <h1 align="center">GTD</h1>
 
-<p align="center"><strong>Generalized Transmedia Downloader</strong><br>Multi-platform media downloads and local audio extraction.</p>
+<p align="center"><strong>Generalized Transmedia Downloader</strong><br>Multi-platform media downloads and local video tools.</p>
 
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
 
@@ -14,13 +14,13 @@
   <img src="https://img.shields.io/badge/Language-中文%20%7C%20English-59636E" alt="Chinese and English">
 </p>
 
-Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), Flask, and FFmpeg, GTD brings YouTube, Instagram, and Bilibili downloads into one workflow. Manage batches and extract audio on the desktop or in your browser, or download directly from the command line.
+Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), Flask, and FFmpeg, GTD brings YouTube, Instagram, and Bilibili downloads into one workflow. Manage batches, compress videos, crop clips and extract audio tracks on Desktop, Web or the command line.
 
 [Desktop app](#desktop-app) · [Web and CLI setup](#quick-start) · [Full usage reference](docs/REFERENCE.en.md) · [Web user guide](docs/WEB_GUIDE.en.md) · [Report an issue](https://github.com/MarkYang44/GTD/issues)
 
 ## Desktop app
 
-Get the package for your platform from [GitHub Releases](https://github.com/MarkYang44/GTD/releases). Each package includes Python, FFmpeg, ffprobe, Node.js, and aria2. Subscribe to channels, manage batches, find saved files and extract audio from local videos.
+Get the package for your platform from [GitHub Releases](https://github.com/MarkYang44/GTD/releases). Each package includes Python, FFmpeg, ffprobe, Node.js, and aria2. Subscribe to channels, manage batches, find saved files and edit local videos.
 
 | Platform | Install |
 | --- | --- |
@@ -32,9 +32,23 @@ Verify the download against `SHA256SUMS.txt`. Use `Get-FileHash -Algorithm SHA25
 - Windows packages are unsigned. If SmartScreen intervenes, use **More info → Run anyway** where allowed, after checking the source and checksum.
 - The macOS bundle is ad-hoc signed. If macOS blocks the first launch, attempt to open the app, then go to **System Settings → Privacy & Security → Open Anyway** after checking the source and checksum.
 
-The default output folder is `Downloads/GTD`. Set a different folder, choose a theme and language, or import per-platform Netscape cookies in **Settings**. GTD copies imported cookies into its private application data. Desktop configuration, history, logs, and temporary extraction inputs live in `%LOCALAPPDATA%\com.markyang44.gtd` on Windows and `~/Library/Application Support/com.markyang44.gtd` on macOS. The portable package uses the same per-user data folder. The Web app and CLI still run from source and use their existing project directories.
+The default output folder is `Downloads/GTD`. Set a different folder, choose a theme and language, or import per-platform Netscape cookies in **Settings**. GTD copies imported cookies into its private application data. Desktop configuration, history, logs, and local media references live in `%LOCALAPPDATA%\com.markyang44.gtd` on Windows and `~/Library/Application Support/com.markyang44.gtd` on macOS. The portable package uses the same per-user data folder. The Web app and CLI still run from source and use their existing project directories.
 
 Before previewing links, retrying, or downloading again, Desktop checks each platform once per request. It checks local expiration first, then sends relevant sign-in cookies only to the corresponding platform over HTTPS to verify the session. If verification fails or is inconclusive, you can continue for public content or cancel. Both Settings and the pre-download prompt verify new files before saving. If the platform is unavailable or rate-limits verification, GTD keeps the previous file. Choosing to continue without a file silences missing-file prompts for new links on that platform until restart. A valid session does not guarantee access to a specific video.
+
+### Local media tools
+
+Choose **From file → Media tools**, or use a video's menu in the Library. Desktop reads the selected file in place without uploading it or making a full copy. Exports leave the original untouched.
+
+- **Video** — Scrub to preview a frame and set the start and end. Pick a crop ratio, drag or nudge with the arrow keys, or enter pixel coordinates. Choose compression, maximum height and one audio track, all tracks or silence. The MP4 size is an estimate. Re-encoding a low-bitrate source can increase its size.
+- **Audio** — Choose tracks by language, title and channels. Save each in its original encoding or as MP3 V0. Use **Extract audio** for just the default track. Each output has its own progress, cancel and retry actions. Select the source again if it moves, changes or its reference expires.
+- **CLI** — Run `--info` to check the one-based track numbers. The examples export a square clip with all audio tracks and separate MP3 files for tracks 1 and 3. Desktop and CLI can read files over 2 GiB.
+
+```bash
+python main.py --local movie.mp4 --info
+python main.py --local movie.mp4 --video --clip 5 00:26 --crop 1:1 --height 720 --quality balanced --tracks all
+python main.py --local movie.mp4 --tracks 1,3 --audio-format mp3 --output-dir exports
+```
 
 ### Subscriptions, background mode and the library
 
@@ -98,10 +112,10 @@ Screenshots show the current Web interface in an isolated local session. The ext
 | Video and audio | Select the highest available video and audio quality; MP4 video and MP3 V0, source FLAC, original audio, or WAV PCM; cover embedding with fallback artwork |
 | Subtitles and danmaku | Export single or bilingual SRT files or package manual subtitles, automatic captions, and Bilibili comments as selectable MKV tracks |
 | Task management | Progress, speed, time remaining, structured errors, pause, queue ordering, recovery, cancellation, retries, redownloads, and persistent history |
-| Local audio extraction | Upload or drop a video, extract the original audio or convert to MP3 V0, and download the result |
+| Local media tools | Trim, crop and compress MP4 output or save selected audio tracks separately. Download each result |
 | Interface and output | Shared Chinese/English and dark/light preferences; custom output folders with native macOS/Windows folder pickers |
 
-All Web batches share up to **3 worker slots**, including local audio extraction, with at most **2 Bilibili** downloads and **1 Instagram** download running at once. Each CLI batch uses the same concurrency limits. Select up to 100 items per batch; collection previews list up to the first 1,000 entries and report truncation.
+All Web batches share up to **3 worker slots**, including local exports, with at most **2 Bilibili** downloads and **1 Instagram** download running at once. Each CLI batch uses the same concurrency limits. Select up to 100 items per batch; collection previews list up to the first 1,000 entries and report truncation.
 
 ## Quick start
 
@@ -208,7 +222,7 @@ CLI exit codes: `0` when all tasks succeed, `1` for any failure or no valid URLs
 
 - **Video:** MP4 by default; enabling subtitles or danmaku switches to MKV with separate subtitle/ASS tracks. Only source-provided tracks accessible to your account can be downloaded. Burned-in text cannot be extracted.
 - **Audio:** MP3 uses V0. `source` keeps the selected source codec, and `wav` decodes to PCM. `flac` uses actual source FLAC when available and otherwise falls back to MP3 V0. Conversion does not improve lossy source quality.
-- **Local extraction:** Original audio or MP3 V0, with a 2 GiB per-file upload limit. See the [Web guide](docs/WEB_GUIDE.en.md#extract-audio-from-a-local-video) for supported containers, staging quotas, and cleanup rules.
+- **Web media tools** accept uploads up to 2 GiB per file. See the [Web guide](docs/WEB_GUIDE.en.md#local-media-tools) for supported containers, staging quotas, and cleanup rules.
 - **File preservation:** Repeated downloads receive suffixes such as `(2)` and `(3)`. After a restart, resume unfinished tasks manually. A previous interrupted attempt retains its `INTERRUPTED` record.
 - **Platform limits:** Availability depends on the source, account permissions, and yt-dlp support. Bilibili can select alternative CDNs supplied by the platform, and turbo failures can fall back to standard mode. Actual speed depends on network conditions and CDN routing.
 
@@ -216,9 +230,9 @@ CLI exit codes: `0` when all tasks succeed, `1` for any failure or no valid URLs
 
 | Location | Contents |
 | --- | --- |
-| `downloads/` or a custom folder | Downloaded media and extracted audio |
+| `downloads/` or a custom folder | Downloads and local exports |
 | `state/tasks.sqlite3` | Task history, source URLs, output paths, and results; override with `GTD_HISTORY_PATH` |
-| `state/audio_uploads/` | Staged local video copies for audio extraction |
+| `state/audio_uploads/` | Temporary Web uploads for local exports |
 | `logs/downloader.jsonl` | Redacted event logs, rotating at 10 MiB with up to 5 backups |
 | Browser local storage | Language, theme, recent folders |
 
@@ -270,7 +284,7 @@ Review `artifacts/visual/latest/index.html` at desktop, tablet and mobile widths
 | `downloader.py` / `task_control.py` | Download core and task scheduling |
 | `download_requests.py` / `web_runtime.py` | Request validation and per-application resource lifecycle |
 | `download_options.py` / `bilibili_recovery.py` | Download configuration and CDN recovery policy |
-| `local_audio.py` / `audio_extract_routes.py` | Local media extraction and endpoints |
+| `local_media.py` / `local_audio.py` / `local_cli.py` / `audio_extract_routes.py` | Export planning, media processing, CLI and Web endpoints |
 | `templates/` / `static/` | Page templates, styles, scripts, and assets |
 | `tests/` / `.github/workflows/tests.yml` | Python, JavaScript, and browser regressions |
 

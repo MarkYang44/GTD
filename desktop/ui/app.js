@@ -356,7 +356,7 @@ $("scope-picker").onclick = () => toggleMenu($("scope-picker"), () => ({
   label: t("scopePicker"), items: SCOPES.map(key => ({ type: "radio", label: t("scope_" + key),
     checked: state.downloads.scope === key, run: () => setScope(key) })),
 }));
-initCatalog({ revealPath, copyValue, openSource });
+initCatalog({ revealPath, copyValue, openSource, mediaTools: composer.mediaTools });
 initSettings();
 initSupport();
 onRender(render);

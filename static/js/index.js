@@ -115,6 +115,7 @@
     '长音频需要完整解码并重新编码，可能持续数十秒至数分钟。': 'Long audio needs full decoding and re-encoding, which may take seconds to minutes.',
     '正在将完整音轨解码为 WAV…': 'Decoding the complete audio track to WAV…',
     '长音频需要完整解码，期间没有下载进度属于正常现象。': 'Long audio needs full decoding; no download progress during this stage is normal.',
+    '正在导出视频': 'Exporting video…', '正在提取音频': 'Extracting audio…',
     '正在提取并整理音轨…': 'Extracting and finalizing the audio track…',
     '大文件需要读取并写入完整音轨，请耐心等待。': 'Large files require reading and writing the entire audio track. Please wait.',
     '正在嵌入封面…': 'Embedding cover art…', '程序正在把封面写入最终媒体文件。': 'Writing cover art to the final media file.',
@@ -1311,7 +1312,7 @@
       cancelled: [tr("已取消", "Cancelled"), "badge-cancelled"],
     };
     let [label, badgeCls] = badgeMap[t.status] || [tr("未知", "Unknown"), ""];
-    if (t.platform === 'local' && t.status === 'running') label = tr('提取中', 'Extracting');
+    if (t.platform === 'local' && t.status === 'running') label = t.media_type === 'video' ? tr('导出中', 'Exporting') : tr('提取中', 'Extracting');
     else if (t.pause_requested) label = tr("暂停中…", "Pausing…");
     else if (running && t.postprocessing) label = tr("处理中", "Processing");
     const name = taskDisplayTitle(t);
@@ -1366,7 +1367,7 @@
         }
       } else if (t.platform === "local") {
         const percent = progressPercent(t.progress);
-        if (percent !== null) html += renderProgressBar(percent, tr("音频处理进度", "Audio processing progress"));
+        if (percent !== null) html += renderProgressBar(percent, tr("导出进度", "Export progress"));
       } else if (t.speed_mode_used === "turbo" && !t.turbo_fallback) {
         html += `<div class="task-meta">${tr("高速下载中", "Downloading in turbo mode")}</div>`;
       } else {
@@ -1416,7 +1417,7 @@
     if (t.can_retry) actions += `<button class="task-action" type="button" onclick="operateTask('retry', ${target})">${tr("重试", "Retry")}</button>`;
     if (t.can_redownload) actions += `<button class="task-action" type="button" onclick="operateTask('redownload', ${target})">${tr("重新下载", "Redownload")}</button>`;
     if (t.platform === 'local' && t.status === "completed" && typeof r.download_url === 'string' && r.download_url.startsWith('/api/extract-audio/')) {
-      actions += `<a class="task-action" href="${escHtml(r.download_url)}" download>${tr('下载音频', 'Download audio')}</a>`;
+      actions += `<a class="task-action" href="${escHtml(r.download_url)}" download>${t.media_type === "video" ? tr('下载视频', 'Download video') : tr('下载音频', 'Download audio')}</a>`;
     }
     html += `<div class="task-actions">${actions}</div>`;
     html += `</div></li>`;

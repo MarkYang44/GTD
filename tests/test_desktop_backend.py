@@ -234,6 +234,31 @@ class DesktopBackendTests(unittest.TestCase):
         self.addCleanup(get_runtime(recreated).task_manager.shutdown)
         self.assertTrue(recreated.test_client().get(path, headers=self.auth).json["tasks"][0]["result"]["local_extraction"])
 
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg tools")
+    def test_private_media_inspection_and_reference(self):
+        from tests.media_fixture import sample
+        path = self.root / "文件 one.mp4"
+        sample(path)
+        inspect, export = "/api/desktop/media", "/api/desktop/extract"
+        body = {"path": str(path)}
+        self.assertEqual(self.client.post(inspect, json=body).status_code, 403)
+        self.assertEqual(self.client.post("/api/extract-audio/inspect", headers=self.auth, json=body).status_code, 404)
+        info = self.client.post(inspect, json=body, headers=self.auth).json
+        self.assertEqual(len(info["tracks"]), 2)
+        self.assertTrue(info["frame"])
+        body.update(stamp=info["stamp"], media_type="video", options={"crop": "1:1", "tracks": "mute"})
+        result = self.client.post(export, headers=self.auth, json=body)
+        self.assertEqual(result.status_code, 202, result.json)
+        runtime = get_runtime(self.app)
+        self.assertTrue(runtime.task_manager.wait_for_idle(25))
+        self.assertFalse(list(runtime.upload_store.root.glob("*.bin")))
+        item, = self.client.get("/api/desktop/library", headers=self.auth).json["items"]
+        self.assertTrue(Path(item["path"]).is_file())
+        self.assertEqual(item["media_type"], "video")
+        path.write_bytes(b"changed")
+        self.assertEqual(self.client.post(export, headers=self.auth, json=body).json["error_code"], "INPUT_CHANGED")
+        self.assertEqual(len(list(runtime.upload_store.root.glob("*.json"))), 1)
+
     def test_bulk_conflicts_are_reported_individually(self):
         result = self.client.post("/api/desktop/batch-action", headers=self.auth, json={
             "action": "cancel", "tasks": [{"batch_id": "missing", "task_id": "task"}],

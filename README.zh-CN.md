@@ -4,7 +4,7 @@
 
 <h1 align="center">GTD</h1>
 
-<p align="center"><strong>Generalized Transmedia Downloader</strong><br>多平台媒体批量下载与本地音频提取。</p>
+<p align="center"><strong>Generalized Transmedia Downloader</strong><br>多平台媒体批量下载与本地视频处理。</p>
 
 <p align="center"><strong>简体中文</strong> · <a href="README.md">English</a></p>
 
@@ -14,13 +14,13 @@
   <img src="https://img.shields.io/badge/Language-中文%20%7C%20English-59636E" alt="中文与 English">
 </p>
 
-GTD 基于 [yt-dlp](https://github.com/yt-dlp/yt-dlp)、Flask 和 FFmpeg，为 YouTube、Instagram 与 Bilibili 提供统一的批量下载流程。可在桌面客户端或浏览器中管理任务、提取本地视频的音轨，也可从命令行直接下载。
+GTD 基于 [yt-dlp](https://github.com/yt-dlp/yt-dlp)、Flask 和 FFmpeg，为 YouTube、Instagram 与 Bilibili 提供统一的批量下载流程。可在桌面端、浏览器和命令行批量下载、压缩视频、裁剪片段和提取多条音轨。
 
 [桌面客户端](#桌面客户端) · [Web 和 CLI 快速开始](#快速开始) · [完整使用参考](docs/REFERENCE.md) · [网页使用指南](docs/WEB_GUIDE.md) · [问题反馈](https://github.com/MarkYang44/GTD/issues)
 
 ## 桌面客户端
 
-可从 [GitHub Releases](https://github.com/MarkYang44/GTD/releases) 获取对应平台的安装包。客户端已内置 Python、FFmpeg、ffprobe、Node.js 和 aria2，支持订阅、批量下载、素材管理和本地视频提取音频。
+可从 [GitHub Releases](https://github.com/MarkYang44/GTD/releases) 获取对应平台的安装包。客户端已内置 Python、FFmpeg、ffprobe、Node.js 和 aria2，支持订阅、批量下载、素材管理和本地视频处理。
 
 | 平台 | 安装 |
 | --- | --- |
@@ -32,9 +32,23 @@ GTD 基于 [yt-dlp](https://github.com/yt-dlp/yt-dlp)、Flask 和 FFmpeg，为 Y
 - Windows 安装包未签名。如果 SmartScreen 拦截，核对来源和校验值后，可在系统允许时选择「更多信息 → 仍要运行」。
 - macOS 应用使用 ad-hoc 签名。如果首次打开时被拦截，核对来源和校验值后，可在「系统设置 → 隐私与安全性」中选择「仍要打开」。
 
-桌面端默认保存到 `Downloads/GTD`。在「设置」中可更改目录、主题和语言，也可按平台导入 Netscape 格式的 Cookies。设置、Cookies 副本、任务历史、日志和音频提取的临时输入位于 Windows 的 `%LOCALAPPDATA%\com.markyang44.gtd` 或 macOS 的 `~/Library/Application Support/com.markyang44.gtd`。便携版同样使用当前用户的应用数据目录。Web 和 CLI 可继续从源码启动并使用各自原有的目录。
+桌面端默认保存到 `Downloads/GTD`。在「设置」中可更改目录、主题和语言，也可按平台导入 Netscape 格式的 Cookies。设置、Cookies 副本、任务历史、日志和本地视频的临时引用位于 Windows 的 `%LOCALAPPDATA%\com.markyang44.gtd` 或 macOS 的 `~/Library/Application Support/com.markyang44.gtd`。便携版同样使用当前用户的应用数据目录。Web 和 CLI 可继续从源码启动并使用各自原有的目录。
 
 桌面端在解析链接、重试或重新下载前，按平台检查登录状态。先在本地检查有效期，再通过 HTTPS 向对应平台发送相关登录 Cookie 确认会话，每批每个平台只查一次。未登录或暂时无法确认时，可以取消，也可以继续尝试下载公开内容。在「设置」或下载前提示框内导入的新文件都要通过验证才会保存。遇到网络超时或平台限流，GTD 会保留原文件。没有文件时选择继续，本次启动期间同平台的新链接不再提示缺失。登录有效也不代表有权访问每条视频。
+
+### 本地媒体工具
+
+通过 **从文件 → 媒体工具** 或素材库中视频的更多菜单进入。桌面端直接读取选中的文件，不上传、不复制整段视频。原文件保持不变。
+
+- **视频**　拖动时间轴预览，设定起止点。选比例后拖动裁切框或用方向键微调，也可填入精确像素。选择压缩档和最大高度，保留一条或全部音轨，或导出静音 MP4。预估大小仅供参考，低码率视频转码后可能变大。
+- **音轨**　按语言、标题和声道勾选音轨，逐条保存原始音轨或 MP3 V0。只要默认音轨时，可直接点「提取音频」。每个文件单独显示进度，支持取消和重试。若原文件变更、移动或引用过期，请重新选择。
+- **命令行**　先用 `--info` 查看从 1 开始的音轨编号。以下示例分别导出带全部音轨的方形片段和第 1、3 条音轨。桌面与 CLI 可直接处理超过 2 GiB 的文件。
+
+```bash
+python main.py --local movie.mp4 --info
+python main.py --local movie.mp4 --video --clip 5 00:26 --crop 1:1 --height 720 --quality balanced --tracks all
+python main.py --local movie.mp4 --tracks 1,3 --audio-format mp3 --output-dir exports
+```
 
 ### 订阅、后台运行与素材库
 
@@ -98,10 +112,10 @@ GTD 基于 [yt-dlp](https://github.com/yt-dlp/yt-dlp)、Flask 和 FFmpeg，为 Y
 | 视频与音频 | 下载最高可用质量的视频与音轨；视频默认输出 MP4，音频可选 MP3 V0、源 FLAC、原始音频或 WAV PCM；支持封面写入与缺失封面兜底 |
 | 字幕与弹幕 | 可选下载人工字幕、自动字幕及 Bilibili 弹幕，封装为可切换的 MKV 轨道 |
 | 任务管理 | 显示进度、速度、预计剩余时间与结构化错误；支持取消、重试、重新下载和持久化历史 |
-| 本地音频提取 | 上传或拖放本地视频，提取原始音轨或转换为 MP3 V0，并下载处理结果 |
+| 本地媒体工具 | 上传或拖放视频，裁剪、压缩导出 MP4 或分别保存多条音轨 |
 | 界面与输出 | 中英文、深浅主题跨页面保存；支持自定义输出路径和 macOS / Windows 原生文件夹选择器 |
 
-所有 Web 批次共用最多 **3 个工作槽**，本地音频提取也使用该队列；Bilibili 最多同时下载 **2 项**，Instagram 最多 **1 项**。CLI 每批采用相同并发上限。每批最多选择 100 项，合集预览最多列出前 1000 项并提示截断。
+所有 Web 批次共用最多 **3 个工作槽**，本地导出也使用该队列；Bilibili 最多同时下载 **2 项**，Instagram 最多 **1 项**。CLI 每批采用相同并发上限。每批最多选择 100 项，合集预览最多列出前 1000 项并提示截断。
 
 ## 快速开始
 
@@ -208,7 +222,7 @@ CLI 全部成功返回 `0`，存在失败或无有效链接返回 `1`，交互�
 
 - **视频**：默认 MP4；开启字幕或弹幕后使用 MKV，字幕与 ASS 弹幕作为独立轨道。仅获取源站实际提供且当前账号可访问的内容；无法提取烧录在画面中的字幕。
 - **音频**：MP3 使用 V0；`source` 保留选中源音轨的编码；`wav` 解码为 PCM。`flac` 仅在源站实际提供 FLAC 时使用，否则回退 MP3 V0；转码不会提升有损源的音质。
-- **本地提取**：支持原始音轨和 MP3 V0，单文件上传上限 2 GiB。支持的容器、暂存配额与清理规则见[网页指南](docs/WEB_GUIDE.md#从本地视频提取音频)。
+- **网页媒体工具** 的单文件上传上限为 2 GiB。支持的容器、暂存配额与清理规则见[网页指南](docs/WEB_GUIDE.md#本地媒体工具)。
 - **文件保留**：重复下载采用 `(2)`、`(3)` 等后缀保留旧文件。服务重启后，未完成任务等待手动恢复。意外中断的尝试保留 `INTERRUPTED` 记录。
 - **平台限制**：内容可用性取决于源站、账号权限及 yt-dlp 支持情况。Bilibili 可自适应选择源站提供的备用 CDN；极速模式失败时可降级为标准模式，实际速度仍取决于网络与 CDN。
 
@@ -216,9 +230,9 @@ CLI 全部成功返回 `0`，存在失败或无有效链接返回 `1`，交互�
 
 | 位置 | 内容 |
 | --- | --- |
-| `downloads/` 或自选目录 | 下载媒体与音频提取结果 |
+| `downloads/` 或自选目录 | 下载媒体与本地导出结果 |
 | `state/tasks.sqlite3` | 任务历史、源链接、输出路径与结果；可用 `GTD_HISTORY_PATH` 指定其他位置 |
-| `state/audio_uploads/` | 本地提取使用的视频暂存副本 |
+| `state/audio_uploads/` | 网页上传视频的临时副本 |
 | `logs/downloader.jsonl` | 脱敏事件日志，按 10 MiB 轮转，最多保留 5 个备份 |
 | 浏览器本地存储 | 语言、主题、最近输出目录 |
 
@@ -260,7 +274,7 @@ python -m pip install --force-reinstall -r requirements.txt
 | `downloader.py` / `task_control.py` | 下载核心与任务调度 |
 | `download_requests.py` / `web_runtime.py` | 请求校验与应用独立的资源生命周期 |
 | `download_options.py` / `bilibili_recovery.py` | 下载配置与 CDN 恢复策略 |
-| `local_audio.py` / `audio_extract_routes.py` | 本地媒体提取与接口 |
+| `local_media.py` / `local_audio.py` / `local_cli.py` / `audio_extract_routes.py` | 导出参数、媒体处理、命令行和网页接口 |
 | `templates/` / `static/` | 网页模板、样式、脚本与资源 |
 | `tests/` / `.github/workflows/tests.yml` | Python、JavaScript 与浏览器回归 |
 

@@ -243,13 +243,23 @@ async fn smoke_test(
             "-f",
             "lavfi",
             "-i",
-            "color=s=64x64:r=8",
+            "testsrc2=s=320x240:r=25",
             "-f",
             "lavfi",
             "-i",
             "sine",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=820",
+            "-map",
+            "0:v",
+            "-map",
+            "1:a",
+            "-map",
+            "2:a",
             "-t",
-            "0.5",
+            "1.5",
             "-c:v",
             "mpeg4",
             "-c:a",
@@ -262,52 +272,91 @@ async fn smoke_test(
     if !status.success() {
         return Err("FFmpeg failed to generate a test clip.".into());
     }
-    let batch = connection
-        .api(
-            "/api/desktop/extract",
-            Some(json!({
-                "path": input, "audio_format": "mp3",
-            })),
-        )
+    let info = connection
+        .api("/api/desktop/media", Some(json!({"path": input})))
         .await?;
-    let batch_id = batch["batch_id"]
-        .as_str()
-        .ok_or("Backend did not create an extraction job.")?;
-    for _ in 0..75 {
-        let batch = connection
-            .api(&format!("/api/batch/{batch_id}"), None)
-            .await?;
-        let task = &batch["tasks"][0];
-        if batch["all_done"] == true {
-            if task["status"] == "completed"
-                && task["result"]["filepath"]
-                    .as_str()
-                    .is_some_and(|path| Path::new(path).is_file())
-            {
-                let library = connection.api("/api/desktop/library", None).await?;
-                let item = &library["items"][0];
-                if !item["bytes"].as_u64().is_some_and(|n| n > 0)
-                    || item["path"] != task["result"]["filepath"]
-                    || connection.api("/api/desktop/activity", None).await?["completed"] != 1
-                    || app.get_webview_window("main").is_none()
-                {
-                    return Err("Background extraction did not reach the media library.".into());
-                }
-                let disabled = connection
-                    .api("/api/desktop/settings", Some(json!({"background":false})))
-                    .await?;
-                background::configure(app, connection.clone(), &disabled)
-                    .map_err(|e| e.to_string())?;
-                if app.tray_by_id(background::ID).is_some() {
-                    return Err("Background menu was not removed.".into());
-                }
-                return Ok(());
-            }
-            return Err(format!("Extraction smoke test failed: {}", task["error"]));
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+    if info["tracks"].as_array().map(Vec::len) != Some(2)
+        || !info["frame"]
+            .as_str()
+            .is_some_and(|f| f.starts_with("data:image/jpeg;base64,"))
+    {
+        return Err("Missing audio tracks or preview frame.".into());
     }
-    Err("Extraction smoke test timed out.".into())
+    for (kind, options, expected) in [
+        ("audio", json!({"tracks":"all"}), 2),
+        (
+            "video",
+            json!({"crop":"1:1", "start":0.2, "end":1, "tracks":"mute"}),
+            1,
+        ),
+    ] {
+        let batch = connection
+            .api(
+                "/api/desktop/extract",
+                Some(json!({
+                    "path": input, "stamp":info["stamp"], "media_type":kind,
+                    "audio_format":if kind == "audio" { "mp3" } else { "source" }, "options":options
+                })),
+            )
+            .await?;
+        let id = batch["batch_id"].as_str().ok_or("No media batch.")?;
+        let state = tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                let state = connection.api(&format!("/api/batch/{id}"), None).await?;
+                if state["all_done"] == true {
+                    return Ok::<_, String>(state);
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        })
+        .await
+        .map_err(|_| "Media export timed out.")??;
+        let tasks = state["tasks"].as_array().ok_or("Missing media tasks.")?;
+        if tasks.len() != expected {
+            return Err("Incorrect number of exports.".into());
+        }
+        for task in tasks {
+            let file = &task["result"]["filepath"];
+            if task["status"] != "completed"
+                || !file.as_str().is_some_and(|p| Path::new(p).is_file())
+            {
+                return Err(format!("Media smoke test failed: {}", task["error"]));
+            }
+            if kind == "video" {
+                let out = connection
+                    .api("/api/desktop/media", Some(json!({"path":file})))
+                    .await?;
+                if out["width"] != 240
+                    || out["height"] != 240
+                    || out["tracks"] != json!([])
+                    || !out["duration"]
+                        .as_f64()
+                        .is_some_and(|d| (0.65..=0.95).contains(&d))
+                {
+                    return Err("Incorrect crop, trim or audio selection.".into());
+                }
+            } else if task["result"]["format"] != "MP3" {
+                return Err("Expected MP3 tracks.".into());
+            }
+        }
+    }
+    let library = connection.api("/api/desktop/library", None).await?;
+    let items = library["items"].as_array().ok_or("No library.")?;
+    if items.len() != 3
+        || items.iter().any(|i| i["bytes"].as_u64().unwrap_or(0) == 0)
+        || connection.api("/api/desktop/activity", None).await?["completed"] != 3
+        || app.get_webview_window("main").is_none()
+    {
+        return Err("Background exports did not reach the media library.".into());
+    }
+    let disabled = connection
+        .api("/api/desktop/settings", Some(json!({"background":false})))
+        .await?;
+    background::configure(app, connection.clone(), &disabled).map_err(|e| e.to_string())?;
+    if app.tray_by_id(background::ID).is_some() {
+        return Err("Background menu was not removed.".into());
+    }
+    Ok(())
 }
 
 fn main() {

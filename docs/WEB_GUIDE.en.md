@@ -127,11 +127,17 @@ Export only the current platform's domain, select Netscape format, and confirm t
 
 This tool is only for downloading video or audio you own, are authorized to use, or the platform permits you to download. Follow the terms of service of YouTube, Instagram, and Bilibili, and applicable local laws. Do not use it to bypass DRM or access controls, or to download content you have no right to use.
 
-## Extract audio from a local video
+## Local media tools
 
-Choose **Extract its audio locally** in the homepage's **Best-quality audio** card, or open `/extract-audio`. Drop or select one local video (up to 2 GiB), choose **Original audio** or **MP3 V0**, and start extraction. Original audio copies the stream without re-encoding, using the default audio track or the first track when no default is set. AAC normally produces M4A; other extensions depend on the codec. Extraction cannot improve the source quality.
+Choose **Extract audio, compress or trim** on the home page or visit `/extract-audio`. Select or drop a video. The browser uploads it to the computer running GTD. The 2 GiB per-file limit applies to Web uploads. Supported containers include MP4/MOV, MKV/WebM, AVI, MPEG-TS/MPEG, FLV, ASF and Ogg.
 
-Upload and processing progress are shown separately. Extraction shares the existing queue, cancellation/retry, and task history. Results are saved to the default `downloads` folder and can also be saved with **Download audio**. Upload copies are staged in `state/audio_uploads` for 24 hours; expired inactive copies are cleaned on startup, upload, or extraction-history refresh. Re-upload after expiration to retry. Staging is limited to 8 GiB / 256 files. Source videos are unchanged and completed outputs are not automatically removed.
+- **Extract audio** uses the default track or the first track if none is marked as default. Keep its original encoding or convert to MP3 V0.
+- **Edit video & tracks → Video** lets you preview frames and set start and end points. Choose a ratio and drag the crop, nudge it with the arrow keys or enter even pixel values for width, height, X and Y. Choose compression, maximum height and audio tracks, then export an MP4. The size estimate changes with your settings. The encoded size may differ.
+- **Edit video & tracks → Audio** exports up to 100 selected tracks as separate files. Original audio copies packets, so cut points can vary slightly. AAC normally uses M4A. Multichannel audio is mixed down to stereo for MP3.
+
+Upload and processing progress appear separately. Cancel or retry individual tasks. Results are saved to the server's `downloads` folder and can be downloaded one by one. Repeated exports use numbered names and leave the input intact. Exports omit chapters, subtitles and attachments.
+
+GTD stages uploads in `state/audio_uploads` for 24 hours, up to 8 GiB or 256 files. Startup, another upload or refreshing export history clears expired copies outside the active queue. Upload the file again to retry after expiration. Completed outputs remain available.
 
 ## Network connection
 

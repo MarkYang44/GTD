@@ -10,11 +10,11 @@ GTD stands for Generalized Transmedia Downloader.
 
 A multi-platform media downloader designed for downloading and processing media from multiple online platforms.
 
-YouTube + Instagram + Bilibili 视频与多格式音频批量下载工具，同时支持从本地视频提取音频。
+YouTube + Instagram + Bilibili 视频与多格式音频批量下载工具，支持本地视频压缩、裁剪和多音轨提取。
 
 这是一个基于 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 的程序，可通过[桌面客户端](../README.zh-CN.md#桌面客户端)、**命令行**和**网页**使用。它可以在同一批任务中自动识别 YouTube、Instagram 和 Bilibili 链接，预览播放列表、合集与分 P，既能下载视频，也能按用户选择输出 **MP3 V0 / 源 FLAC / 原始音频 / WAV PCM**。下载位置可手动输入或通过系统界面选择；不配置时仍保存到项目内的 `downloads/` 文件夹。
 
-网页另提供独立的本地视频音频提取页，可上传视频并输出原始音轨或 MP3 V0，复用现有任务队列。
+网页与桌面共用本地媒体编辑器，导出任务复用现有任务队列。
 
 ## 功能
 
@@ -31,8 +31,8 @@ YouTube + Instagram + Bilibili 视频与多格式音频批量下载工具，同�
 - 使用 FFmpeg 合并音视频并输出 MP4，或处理 MP3 / FLAC / WAV 音频
 - **命令行模式**：交互式输入和命令行参数两种运行方式
 - **网页模式**：视频与音频使用两个独立输入区，支持合集选择、取消、重试与重新下载，并实时显示任务状态、下载速度和预计剩余时间
-- **本地视频提取音频**：独立页面上传/拖放视频，提取原始音轨或转换 MP3 V0，显示上传和处理进度，支持结果下载
-- **全站语言切换**：下载首页、使用说明、视频提取音频共享中英文开关，浏览器记住选择并跨页面生效
+- **本地媒体工具** 支持预览、压缩、裁剪、静音与多音轨导出。
+- **全站语言切换**：下载首页、使用说明、媒体工具共享中英文开关，浏览器记住选择并跨页面生效
 - **深浅主题**：默认深色，可用全局滑块切换浅色；保留马石油绿点缀和花体标题，偏好跨页面保存
 - **自定义下载位置**：CLI 与 Web 均可输入路径；Windows 使用预编译并缓存的 DPI-aware 现代资源管理器式文件夹窗口，macOS 使用系统文件夹选择器，留空保持使用 `downloads/`
 - 单个链接下载失败时继续处理后续任务
@@ -67,7 +67,9 @@ GTD/
 ├── task_control.py              # Web 共享队列、取消、重试与重新下载
 ├── task_history.py              # SQLite 任务历史
 ├── audio_output.py              # 音频格式和后处理配置
-├── local_audio.py               # 本地视频暂存、FFprobe 检查与 FFmpeg 提取
+├── local_media.py               # 媒体信息、时间范围、裁切和音轨校验
+├── local_audio.py               # 引用、暂存、FFprobe 检查与 FFmpeg 导出
+├── local_cli.py                 # 本地媒体命令行入口
 ├── audio_extract_routes.py      # 本地视频上传、提取历史与结果下载 API
 ├── download_errors.py           # 结构化错误码与用户建议
 ├── download_logging.py          # 脱敏 JSONL 轮转日志
@@ -80,7 +82,7 @@ GTD/
 ├── templates/
 │   ├── index.html               # Web 主界面
 │   ├── guide.html               # Web 使用说明页面
-│   ├── extract_audio.html       # 本地视频提取音频页面
+│   ├── extract_audio.html       # 本地媒体工具页面
 ├── static/css/                  # 共用样式、主题和页面样式
 ├── static/js/                   # 语言、主题、动画及页面交互
 ├── tests/                       # 单元、JS 与浏览器回归测试
@@ -436,15 +438,31 @@ python app.py
 
 > Web 服务未提供登录验证。局域网中能够连接服务电脑的设备都可以提交下载/提取任务并访问任务结果；不要将 8233 端口映射到公网。
 
-### 从本地视频提取音频
+### 本地媒体工具
 
-在首页 **最高音质音频** 区块中点击 **从本地视频提取音频**，或打开 `/extract-audio`。拖放或选择一个本地视频（单文件最大 2 GiB），选择 **原始音轨** 或 **MP3 V0** 后点击提取。原始音轨直接复制音频流，不重新编码；优先使用默认音轨，否则使用第一条音轨。AAC 通常输出 M4A，其他扩展名由编码决定，不会因提取而提升源音质。支持 MP4/MOV、MKV/WebM、AVI、MPEG-TS/MPEG、FLV、ASF、Ogg 等容器；文件必须实际包含视频和音频流，多音轨当前仅提取一条。此功能不使用链接下载的封面补全流程，也不保留视频章节等元数据。
+在首页点 **提取音频、压缩或裁剪**，或访问 `/extract-audio`。选择或拖入视频，网页会把文件上传到运行 GTD 的服务器，单个文件不超过 2 GiB。支持 MP4/MOV、MKV/WebM、AVI、MPEG-TS/MPEG、FLV、ASF 和 Ogg 等容器。
 
-页面分别显示上传与处理进度，复用下载任务队列、取消/重试和历史记录。输出保存到默认 `downloads`，完成后也可点击 **下载音频**。文件名包含原视频名与上传标识，例如 `clip [local-xxxxxxxxxxxx].m4a`；同一任务再次输出时使用递增后缀避免覆盖。提取页历史只列本地提取任务；下载首页共享历史也可查看这些任务及其下载链接。上传副本在 `state/audio_uploads` 暂存 24 小时，过期且不在运行/排队中的副本会在服务启动、上传或刷新提取历史时清理；过期后重试需要重新上传。暂存上限 8 GiB / 256 个文件。源视频不会被修改，已完成的输出不会自动删除。
+- **提取音频** 直接使用默认音轨。没有默认标记时使用第一条。可保留原始编码或转换成 MP3 V0。
+- **编辑视频与音轨 → 视频** 拖动时间轴预览画面，设置起止点。可按比例裁切，拖动画框或用方向键微调，也可输入偶数像素的宽、高、X 和 Y。选择压缩档、最大高度以及保留的音轨，导出 MP4。预估大小会随设置变化，实际大小以文件为准。
+- **编辑视频与音轨 → 提取音轨** 可一次勾选最多 100 条音轨，每条单独保存。原始音轨直接复制，部分剪切点可能略有偏差。AAC 通常保存为 M4A。多声道转 MP3 时混合为立体声。
+
+上传和处理分别显示进度。任务支持取消和重试。导出结果保存在服务器的 `downloads` 目录，完成后可逐个下载。重复导出追加序号，源视频保持不变。编辑过程不保留章节、字幕或附件。
+
+网页上传副本在 `state/audio_uploads` 暂存 24 小时，合计上限 8 GiB 或 256 个文件。服务启动、上传或刷新导出历史时清理过期且不在队列中的副本。过期后需重新上传才能重试，已完成的导出文件仍保留。
+
+桌面版的「从文件」和素材库视频菜单都可打开媒体工具。桌面与 CLI 直接读取本地视频，无需上传。输入文件变更或失效时需要重新选择。先用 `--info` 查看音轨编号和尺寸。
+
+```bash
+python main.py --local movie.mp4 --info
+python main.py --local movie.mp4 --video --clip 5 00:26 --crop 1:1 --height 720 --quality balanced --tracks all
+python main.py --local movie.mp4 --tracks 1,3 --audio-format mp3 --output-dir exports
+```
+
+`--video` 导出 MP4，默认使用均衡档并限制为 1080p。可选 `--quality small|balanced|high`、`--height 0|480|720|1080|1440|2160`（0 保留裁切后的高度），以及 `--crop 16:9|9:16|1:1|4:3` 或 `宽:高:X:Y`（宽高至少为 16）。音视频都接受 `--clip` 的起止秒数或 `HH:MM:SS.mmm`。视频可用 `--tracks mute`、`all`、`default` 或单个编号。省略 `--video` 则分轨导出，可用逗号分隔编号和 `--audio-format source|mp3`。
 
 ### 切换网页语言
 
-下载首页（`/`）、使用说明（`/guide`）与视频提取音频（`/extract-audio`）共用中英文开关，浏览器保存偏好；切换时保留输入和任务状态。
+下载首页（`/`）、使用说明（`/guide`）与媒体工具（`/extract-audio`）共用中英文开关，浏览器保存偏好；切换时保留输入和任务状态。
 
 右上角的 **深色 / 浅色** 滑块可切换主题：默认使用深色，浅色采用简约白色与浅灰背景，两种主题均保留马石油绿点缀。主题选择独立于语言设置，浏览器会记住并跨页面、标签页同步。
 
@@ -613,7 +631,7 @@ Cookie 文件等同于登录凭证。不要上传、分享、截图或提交到 
 | 问题 | 处理方式 |
 |---|---|
 | 未检测到 FFmpeg / ffprobe | 按上文安装 FFmpeg，并重新打开终端验证 `ffmpeg -version` 与 `ffprobe -version` |
-| 本地视频提取提示 `NO_AUDIO` / `INVALID_MEDIA` | 选择实际包含视频和音轨、容器受支持且完整的视频文件 |
+| 本地视频提取提示 `NO_AUDIO` / `INVALID_MEDIA` | 检查容器和视频流。无音轨的视频可导出静音 MP4 |
 | 提取任务提示 `INPUT_EXPIRED` | 上传副本已被清理或丢失，请重新上传；已完成输出不受暂存清理影响 |
 | 上传提示 `UPLOAD_TOO_LARGE` / `UPLOAD_STORAGE_FULL` | 单文件上限 2 GiB；暂存上限 8 GiB / 256 文件，过期的非活动副本按前述时机清理 |
 | `HTTP 403` 或要求登录 | 配置对应平台的 Cookie，确认浏览器中可正常打开链接 |

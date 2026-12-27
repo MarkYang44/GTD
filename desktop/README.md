@@ -64,11 +64,17 @@ The native executable supports `--smoke-test`. It initializes the WebView, start
 
 - `store.js` holds the one state object. Change it through `update()`; every view re-renders once per microtask and skips work whose inputs did not change.
 - `service.js` is the only module that talks to the host: boot, polling (`/api/batches` every second while work is active, every four seconds otherwise), the background loader that fetches each stored batch once, and task actions.
-- `downloads.js` shows one list over every stored batch, scoped by the sidebar and searchable. `composer.js` (links, options, local video extraction) and `collection.js` (the collection picker) add to it. `batches.js`, `feeds.js`, `catalog.js` and `settings.js` serve Batches, Subscriptions, Library and Settings.
+- `downloads.js` shows one list over every stored batch, scoped by the sidebar and searchable. `composer.js` (links, options, local media) and `collection.js` (the collection picker) add to it. `batches.js`, `feeds.js`, `catalog.js` and `settings.js` serve Batches, Subscriptions, Library and Settings.
 - `tasks.js` (rows, details, row menus, selection bar), `menu.js` (accessible menus), `ui.js` (DOM helpers, motion, toasts) and `strings.js` (English and Chinese copy) are shared.
 - Composer options and dismissed failures are per-viewer preferences in `localStorage` (`prefs.js`). Losing them changes nothing else; backend settings and data formats are untouched.
 
 Animate only transform and opacity, keep hover styles behind `(hover: hover) and (pointer: fine)`, and avoid features WebKit 16.6 lacks, such as the popover API, CSS nesting and `@starting-style`.
+
+## Local media tools
+
+- `desktop/ui/media-tools.js` and its stylesheet power both Desktop and Web. The desktop editor receives a small JPEG via the authenticated `/api/desktop/media` route. Web accepts multipart uploads and opaque keys at `/api/extract-audio/inspect`. Only Desktop can resolve a local path. It stores a private, expiring reference and checks the file identity, size and modification time before preview and export.
+- `local_media.py` validates the crop, trim range, quality and tracks and computes encoder targets. `local_audio.py` runs FFmpeg without a shell. One job writes one output. Video uses the platform H.264 encoder when available and can fall back to MPEG-4 Part 2. Video audio tracks use stereo AAC. Original audio export preserves the codec and channel count when the output container supports them.
+- Rebuild FFmpeg and stage the runtime after a recipe change. The packaged smoke test probes a generated video, exports two distinct tracks and checks a cropped, muted clip. To test independently, run `python -m unittest discover -s tests -p 'test_local*.py'` and `python -m unittest discover -s tests/browser -p 'test_*.py'` from the repository root.
 
 ## Subscriptions and media library
 

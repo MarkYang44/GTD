@@ -10,11 +10,11 @@ GTD stands for Generalized Transmedia Downloader.
 
 A multi-platform media downloader designed for downloading and processing media from multiple online platforms.
 
-Batch-download YouTube, Instagram, and Bilibili videos and audio in multiple formats, and extract audio from local videos.
+Batch-download YouTube, Instagram, and Bilibili videos and audio in multiple formats, and compress, trim, crop or extract tracks from local videos.
 
 Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), GTD runs on the [desktop](../README.md#desktop-app), in a **web browser** or from the **command line**. It automatically recognizes YouTube, Instagram, and Bilibili links within the same batch, previews playlists, collections, and multipart videos, and downloads videos or audio in **MP3 V0 / source FLAC / original audio / WAV PCM** format. Enter a download directory or choose one with the system folder picker; the default remains the project's `downloads/` folder.
 
-The web interface also includes a dedicated local video upload page for original audio extraction or MP3 V0 conversion, sharing the existing task queue.
+Web and Desktop share a local media editor. Exports use the existing task queue.
 
 ## Features
 
@@ -31,8 +31,8 @@ The web interface also includes a dedicated local video upload page for original
 - FFmpeg merges video and audio into MP4 and processes MP3 / FLAC / WAV audio
 - **Command-line mode**: interactive input and command-line arguments
 - **Web mode**: separate video and audio input areas, collection selection, cancellation, retries, and downloading again, with live task status, speed, and estimated time remaining
-- **Local video audio extraction**: upload or drop a video on a dedicated page, copy its original audio or convert it to MP3 V0, track upload/processing progress, and download the result
-- **Shared website language switch**: the download page, user guide, and audio extraction page share Chinese/English preferences, which your browser remembers across pages.
+- **Local media tools** support preview, compression, trimming, cropping, muting and multitrack extraction.
+- **Shared website language switch**: the download page, user guide, and media tools page share Chinese/English preferences, which your browser remembers across pages.
 - **Dark and light themes**: dark by default, with a shared slider for light mode; Petronas green accents and editorial headings remain, and your choice persists across pages
 - **Custom download directory**: enter a path in the CLI or web interface; Windows uses a precompiled, cached, DPI-aware modern Explorer-style folder dialog, while macOS uses its system folder picker; leave blank to use `downloads/`
 - Continue processing other tasks when an individual link fails
@@ -69,7 +69,9 @@ GTD/
 ├── task_control.py              # Shared web queue, cancellation, retries, and downloading again
 ├── task_history.py              # SQLite task history
 ├── audio_output.py              # Audio formats and postprocessing profiles
-├── local_audio.py               # Upload staging, ffprobe checks, and FFmpeg extraction
+├── local_media.py               # Metadata and export validation
+├── local_audio.py               # Native references, uploads, ffprobe and FFmpeg exports
+├── local_cli.py                 # Local media CLI
 ├── audio_extract_routes.py      # Upload, extraction history, and output download APIs
 ├── download_errors.py           # Structured error codes and user suggestions
 ├── download_logging.py          # Redacted, rotating JSONL logs
@@ -82,7 +84,7 @@ GTD/
 ├── templates/
 │   ├── index.html               # Main web interface
 │   ├── guide.html               # Web user guide
-│   ├── extract_audio.html       # Local video audio extraction
+│   ├── extract_audio.html       # Local media editor
 ├── static/css/                  # Shared, theme, and page styles
 ├── static/js/                   # Language, theme, motion, and page interaction
 ├── tests/                       # Unit, JavaScript, and browser regressions
@@ -444,11 +446,27 @@ Other devices on the same LAN can use **http://<server LAN IP>:8233**. Run `ipco
 
 Use **User Guide** in the upper-right corner of the main page to open `/guide`, a concise guide focused on web usage.
 
-### Extract audio from a local video
+### Local media tools
 
-Choose **Extract its audio locally** in the homepage's **Best-quality audio** card, or open `/extract-audio`. Drop or select one local video (up to 2 GiB), choose **Original audio** or **MP3 V0**, and start extraction. Original audio copies the stream without re-encoding, using the default audio track or the first track when no default is set. AAC normally produces M4A; other extensions depend on the codec. Extraction cannot improve the source quality. Supported containers include MP4/MOV, MKV/WebM, AVI, MPEG-TS/MPEG, FLV, ASF, and Ogg. The file must contain both video and audio; only one track is extracted from multitrack files. This feature does not apply the link downloader’s artwork fallback or preserve video chapters and other metadata.
+Choose **Extract audio, compress or trim** on the home page or visit `/extract-audio`. Select or drop a video. The browser uploads it to the computer running GTD. The 2 GiB per-file limit applies to Web uploads. Supported containers include MP4/MOV, MKV/WebM, AVI, MPEG-TS/MPEG, FLV, ASF and Ogg.
 
-Upload and processing progress are shown separately. Extraction shares the existing queue, cancellation/retry, and task history. Results are saved to the default `downloads` folder and can also be saved with **Download audio**. Names include the video name and upload ID, such as `clip [local-xxxxxxxxxxxx].m4a`; repeated outputs use increasing suffixes to avoid overwriting files. The extraction page lists only extraction history; the downloader’s shared history also shows these tasks and their audio download links. Upload copies are staged in `state/audio_uploads` for 24 hours; expired inactive copies are cleaned on startup, upload, or extraction-history refresh. Re-upload after expiration to retry. Staging is limited to 8 GiB / 256 files. Source videos are unchanged and completed outputs are not automatically removed.
+- **Extract audio** uses the default track or the first track if none is marked as default. Keep its original encoding or convert to MP3 V0.
+- **Edit video & tracks → Video** lets you preview frames and set start and end points. Choose a ratio and drag the crop, nudge it with the arrow keys or enter even pixel values for width, height, X and Y. Choose compression, maximum height and audio tracks, then export an MP4. The size estimate changes with your settings. The encoded size may differ.
+- **Edit video & tracks → Audio** exports up to 100 selected tracks as separate files. Original audio copies packets, so cut points can vary slightly. AAC normally uses M4A. Multichannel audio is mixed down to stereo for MP3.
+
+Upload and processing progress appear separately. Cancel or retry individual tasks. Results are saved to the server's `downloads` folder and can be downloaded one by one. Repeated exports use numbered names and leave the input intact. Exports omit chapters, subtitles and attachments.
+
+GTD stages uploads in `state/audio_uploads` for 24 hours, up to 8 GiB or 256 files. Startup, another upload or refreshing export history clears expired copies outside the active queue. Upload the file again to retry after expiration. Completed outputs remain available.
+
+Desktop opens the same editor from **From file** and from a video's menu in the Library. Desktop and CLI read the source in place. Select the file again if it changes or is no longer available. Use `--info` to inspect track numbers and dimensions.
+
+```bash
+python main.py --local movie.mp4 --info
+python main.py --local movie.mp4 --video --clip 5 00:26 --crop 1:1 --height 720 --quality balanced --tracks all
+python main.py --local movie.mp4 --tracks 1,3 --audio-format mp3 --output-dir exports
+```
+
+`--video` exports MP4 and defaults to balanced compression with a 1080p ceiling. Use `--quality small|balanced|high`, `--height 0|480|720|1080|1440|2160` (0 retains cropped height) and `--crop 16:9|9:16|1:1|4:3` or `width:height:x:y` (minimum 16 × 16). Both modes accept `--clip` with start and end in seconds or `HH:MM:SS.mmm`. For video, set `--tracks` to `mute`, `all`, `default` or one track number. Omit `--video` to extract tracks. Use comma-separated numbers and `--audio-format source|mp3`.
 
 ### Switch the Website Language
 

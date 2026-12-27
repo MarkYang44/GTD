@@ -21,7 +21,6 @@ from tempfile import NamedTemporaryFile
 from threading import Event, RLock, Thread
 
 from flask import jsonify, request
-from werkzeug.datastructures import FileStorage
 from werkzeug.serving import ThreadedWSGIServer
 
 from app import create_app
@@ -33,7 +32,7 @@ from subscriptions import Subscriptions
 from desktop_support import check_updates, diagnostics
 from media_sources import PLATFORM_NAMES, detect_collection_platform, detect_platform
 from output_files import ensure_downloads_dir, prepare_output_dir
-from task_control import TaskSeed
+from local_audio import inspect_media, queue_media
 from web_runtime import get_runtime
 
 DOWNLOAD_ROUTES = {
@@ -309,42 +308,47 @@ def create_desktop_app(data_dir: Path, download_dir: Path, token: str):
         except OSError:
             return _error("COOKIE_IO_ERROR", "无法读写 Cookies 文件 / Could not read or write the cookies file.", 507)
 
-    @application.post("/api/desktop/extract")
-    def desktop_extract():
+    @application.post("/api/desktop/media", defaults={"inspect": True})
+    @application.post("/api/desktop/extract", defaults={"inspect": False})
+    def desktop_extract(inspect):
         body = request.get_json(silent=True)
-        if not isinstance(body, dict):
-            return _error("INVALID_REQUEST", "需要 JSON 对象 / Expected a JSON object.")
-        source, mode, location = body.get("path"), body.get("audio_format", "source"), body.get("download_dir")
-        if (not isinstance(source, str) or not Path(source).is_absolute()
-                or mode not in ("source", "mp3")
-                or (location is not None and not isinstance(location, str))):
-            return _error("INVALID_UPLOAD", "请选择视频和音频格式 / Choose a video and audio format.")
-        path = Path(source)
-        if not path.is_file():
-            return _error("INVALID_UPLOAD", "找不到视频文件 / Video file not found.")
+        fields = {"at"} if inspect else {"media_type", "audio_format", "download_dir", "options"}
+        if not isinstance(body, dict) or body.keys() - fields - {"path", "stamp"}:
+            return _error("INVALID_REQUEST", "参数无效 / Invalid request.")
+        source, stamp = body.get("path"), body.get("stamp")
+        if not isinstance(source, str) or "\0" in source or not Path(source).is_absolute():
+            return _error("INVALID_UPLOAD", "请选择视频文件 / Choose a video file.")
         runtime = get_runtime(application)
         store, manager = runtime.upload_store, runtime.task_manager
         key = None
         try:
-            directory = settings.prepare_directory(location)
+            path = Path(source).resolve()
+            if not path.is_file():
+                return _error("INVALID_UPLOAD", "找不到视频文件 / Video file not found.")
+            if inspect:
+                return jsonify(inspect_media(path, body.get("at", 0), stamp))
+            location = body.get("download_dir")
+            if location is not None and not isinstance(location, str):
+                return _error("INVALID_DOWNLOAD_DIR", "输出目录无效 / Invalid destination.")
+            try:
+                directory = settings.prepare_directory(location)
+            except ValueError as error:
+                return _error("INVALID_DOWNLOAD_DIR", str(error))
             manager.cleanup_inputs("local", store.cleanup)
-            with path.open("rb") as handle:
-                key = store.save(FileStorage(stream=handle, filename=path.name))
-            batch = manager.create_batch([TaskSeed("local", key, title=path.name)], "audio", mode, "standard", directory)
+            key = store.reference(path, stamp)
+            batch = queue_media(manager, store, key, directory, body.get("media_type", "audio"),
+                                body.get("audio_format", "source"), body.get("options"))
+            key = None  # The queue now owns the reference.
             return jsonify(batch_id=batch["id"], task_count=batch["total"]), 202
         except DownloadFailure as error:
-            if key is not None:
-                store.remove(key)
-            status = {"UPLOAD_TOO_LARGE": 413, "UPLOAD_STORAGE_FULL": 507}.get(error.info.error_code, 400)
-            return jsonify(public_error(error)), status
+            return jsonify(public_error(error)), 400
         except ValueError as error:
-            if key is not None:
+            return _error("INVALID_MEDIA_OPTIONS", str(error))
+        except (OSError, RuntimeError):
+            return _error("INVALID_UPLOAD", "无法读写文件 / Could not access file.", 400)
+        finally:
+            if key:
                 store.remove(key)
-            return _error("INVALID_DOWNLOAD_DIR", str(error))
-        except OSError:
-            if key is not None:
-                store.remove(key)
-            return _error("UPLOAD_STORAGE_FULL", "无法复制视频 / Could not copy the video file.", 507)
 
     @application.post("/api/desktop/batch-action")
     def desktop_batch_action():

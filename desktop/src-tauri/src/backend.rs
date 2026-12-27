@@ -62,9 +62,10 @@ fn allowed(path: &str, post: bool) -> bool {
         (_, ["", "api", "desktop", "settings" | "subscriptions" | "library"]) => true,
         (false, ["", "api", "desktop", "activity"]) => true,
         (true, ["", "api", "desktop", "diagnostics" | "updates"]) => true,
-        (true, ["", "api", "desktop", "cookies" | "cookie-check" | "extract" | "batch-action"]) => {
-            true
-        }
+        (
+            true,
+            ["", "api", "desktop", "cookies" | "cookie-check" | "media" | "extract" | "batch-action"],
+        ) => true,
         (true, ["", "api", "preview" | "output-plan" | "download"]) => true,
         (false, ["", "api", "capabilities" | "batches"]) => true,
         (false, ["", "api", "batch", batch]) => id(batch),
@@ -336,6 +337,8 @@ mod tests {
         assert!(allowed("/api/desktop/settings", true));
         assert!(allowed("/api/output-plan", true));
         assert!(!allowed("/api/output-plan", false));
+        assert!(allowed("/api/desktop/media", true));
+        assert!(!allowed("/api/desktop/media", false));
         assert!(allowed("/api/desktop/cookie-check", true));
         assert!(!allowed("/api/desktop/cookie-check", false));
         for name in ["diagnostics", "updates"] {

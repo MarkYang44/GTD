@@ -37,6 +37,11 @@ export function percentOf(task) {
   return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : null;
 }
 
+function repeatAction(task) {
+  if (task.platform !== "local") return "redownload";
+  return task.media_type === "video" ? "reexport" : "reextract";
+}
+
 export function statusInfo(task, t) {
   if (task.pause_requested) return { tone: "active", icon: "spinner", text: t("pausing") };
   if (isActive(task)) {
@@ -44,7 +49,7 @@ export function statusInfo(task, t) {
     return {
       tone: "active",
       icon: working ? "spinner" : "arrow-down-circle",
-      text: t(task.platform === "local" ? "extracting" : task.postprocessing ? "processing" : task.status),
+      text: t(task.platform === "local" ? (task.media_type === "video" ? "exporting" : "extracting") : task.postprocessing ? "processing" : task.status),
     };
   }
   const known = {
@@ -70,7 +75,7 @@ function telemetry(task, ctx) {
 function rowDetail(task, ctx) {
   if (task.can_resume && task.error?.error_code === "INTERRUPTED") return ctx.t("interrupted");
   if (isActive(task)) {
-    if (task.postprocessing || task.platform === "local") return progressStage(task, ctx.language);
+    if (task.postprocessing) return progressStage(task, ctx.language);
     return telemetry(task, ctx).join(" · ");
   }
   if (task.status === "failed" && task.error) return errorParts(task.error, ctx.language).message;
@@ -121,7 +126,7 @@ export function taskMenu(task, ctx, handlers, { expanded = false, busy = false }
   }
   if (task.can_retry) items.push({ label: t("retry"), icon: "retry", disabled: busy, run: () => handlers.onAction("retry", [task]) });
   if (task.can_redownload) {
-    items.push({ label: t(task.platform === "local" ? "reextract" : "redownload"), icon: "retry", disabled: busy, run: () => handlers.onAction("redownload", [task]) });
+    items.push({ label: t(repeatAction(task)), icon: "retry", disabled: busy, run: () => handlers.onAction("redownload", [task]) });
   }
   if (task.can_cancel) items.push({ label: t("cancelDownload"), icon: "close", danger: true, disabled: busy, run: () => handlers.onAction("cancel", [task]) });
   if (task.status === "failed" && handlers.onDismiss) {
@@ -264,7 +269,7 @@ class Row {
     const detail = rowDetail(task, ctx);
     setText(this.metaDetail, detail);
     setHidden(this.metaDetail, !detail);
-    const output = task.output_options;
+    const output = task.local_options || task.output_options;
     const clip = output?.end && output.start + " – " + output.end;
     const languages = task.media_type === "subtitle" && (task.result?.subtitle_languages ||
       [output?.language, output?.secondary].filter(Boolean).join(" + "));
@@ -353,7 +358,7 @@ class Row {
     const actions = element("div", "detail-actions");
     for (const action of ["pause", "resume", "cancel", "retry", "redownload"]) {
       if (!task[`can_${action}`]) continue;
-      const label = action === "redownload" && task.platform === "local" ? "reextract" : action;
+      const label = action === "redownload" ? repeatAction(task) : action;
       const control = button(t(label), () => handlers.onAction(action, [task]),
         ["retry", "resume"].includes(action) ? "primary compact" : "secondary compact",
         { cancel: "close", pause: "pause", resume: "resume" }[action] || "retry");
@@ -374,7 +379,8 @@ class Row {
       const stage = element("p", "detail-stage");
       const facts = element("dl", "facts live-facts");
       const refs = {};
-      for (const name of isActive(task) && task.platform !== "local" ? ["progress", "speed", "eta", "size"] : []) {
+      const fields = task.platform === "local" ? ["progress", "speed", "eta"] : ["progress", "speed", "eta", "size"];
+      for (const name of isActive(task) ? fields : []) {
         const item = element("div", "fact");
         item.append(element("dt", "", t(name)), element("dd", "", "—"));
         facts.append(item);
@@ -429,9 +435,13 @@ class Row {
 
     const value = item => (item == null || item === "" ? "" : localValue(String(item), language));
     const sourceRate = Number.isFinite(Number(result.source_abr_kbps)) ? `${result.source_abr_kbps} kbps` : "";
+    const local = task.local_options, range = local || task.output_options;
     const media = factList([
+      ["compression", local?.quality && t("compression_" + local.quality)],
+      ["frameCrop", local?.crop],
+      ["audioTrack", typeof local?.track === "string" ? t("kept_" + local.track) : value(local?.track)],
       ["outputOptions", task.output_options?.quality || task.output_options?.codec ? outputSummary(task.output_options, t) : ""],
-      ["clip", task.output_options?.end ? task.output_options.start + " – " + task.output_options.end : ""],
+      ["clip", range?.end ? range.start + " – " + range.end : ""],
       ["subtitle", task.media_type === "subtitle" ? result.subtitle_languages ||
         [task.output_options?.language || t("autoLanguage"), task.output_options?.secondary].filter(Boolean).join(" + ") : ""],
       ["nameTemplate", task.output_options?.template || ""],

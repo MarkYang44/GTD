@@ -37,7 +37,7 @@ case "$(uname -s)/$(uname -m)" in
   Darwin/arm64)
     jobs=${GTD_BUILD_JOBS:-$(sysctl -n hw.ncpu)}
     suffix=
-    ffmpeg_flags=(--enable-securetransport --install-name-dir=@loader_path)
+    ffmpeg_flags=(--enable-videotoolbox --enable-securetransport --install-name-dir=@loader_path)
     aria_tls=--with-appletls
     aria_static=no
     export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-13.5}
@@ -46,7 +46,7 @@ case "$(uname -s)/$(uname -m)" in
   MINGW*/x86_64|UCRT*/x86_64)
     jobs=${GTD_BUILD_JOBS:-$(nproc)}
     suffix=.exe
-    ffmpeg_flags=(--enable-schannel "--extra-ldflags=-static -static-libgcc")
+    ffmpeg_flags=(--enable-mediafoundation --enable-schannel "--extra-ldflags=-static -static-libgcc")
     aria_tls=--with-wintls
     aria_static=yes
     tool_ldflags='-static -static-libgcc -static-libstdc++'
@@ -126,6 +126,11 @@ fi
   cp COPYING "$output/licenses/aria2.txt"
 )
 
+# Require the native H.264 encoder at build time. Some devices may still
+# need the software MPEG-4 fallback when a hardware session cannot start.
+encoder=h264_videotoolbox
+if [[ $suffix == .exe ]]; then encoder=h264_mf; fi
+"$output/bin/ffmpeg$suffix" -hide_banner -encoders | grep -w "$encoder"
 "$output/bin/ffmpeg$suffix" -version
 "$output/bin/ffprobe$suffix" -version
 "$output/bin/aria2c$suffix" --version

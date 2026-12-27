@@ -7,12 +7,12 @@
   const name = el => el.id || el.classList[0] || el.tagName;
   const width = document.documentElement.clientWidth;
   if (document.documentElement.scrollWidth > width + 1) issues.add("horizontal page scroll");
-  for (const el of all("main, .view-body, .view-header, .panel, .card, .task-view, .setting-row, .cookie-row, .group-heading, .task-line, .composer-bar, .output-body, .output-group, .output-fields, .output-options, .output-controls, .menu, dialog, .batch-toolbar, .task-panel, .topbar-inner, .download-grid, button, select")) {
+  for (const el of all("main, .me-body, .me-stack, .me-times, .me-coords, .me-header, .me-footer, .view-body, .view-header, .panel, .card, .task-view, .setting-row, .cookie-row, .group-heading, .task-line, .composer-bar, .output-body, .output-group, .output-fields, .output-options, .output-controls, .menu, dialog, .batch-toolbar, .task-panel, .topbar-inner, .download-grid, button, select")) {
     const rect = box(el);
     if (rect.left < -1 || rect.right > width + 1) issues.add(name(el) + " outside viewport");
     if (el.scrollWidth > el.clientWidth + 2 && !el.matches("select")) issues.add(name(el) + " overflow " + (el.scrollWidth - el.clientWidth) + "px");
   }
-  for (const row of all(".catalog-row, .catalog-tools, .scope-line, #library-tools, .composer-bar, .output-fields, .output-row, #output-tokens, .output-save, .output-actions, .view-header, .task-line, .group-heading, .cookie-row, .setting-row, .topbar-inner, .download-location-row, .dialog-toolbar, .dialog-actions, .report-row, .collection-entry")) {
+  for (const row of all(".me-body, .me-coords, .me-times > div, .me-pair, .me-scrub, .me-line, .me-footer, .me-header, .catalog-row, .catalog-tools, .scope-line, #library-tools, .composer-bar, .output-fields, .output-row, #output-tokens, .output-save, .output-actions, .view-header, .task-line, .group-heading, .cookie-row, .setting-row, .topbar-inner, .download-location-row, .dialog-toolbar, .dialog-actions, .report-row, .collection-entry")) {
     const children = [...row.children].filter(visible).map(box);
     children.forEach((a, i) => children.slice(i + 1).forEach(b => {
       if (Math.min(a.right,b.right) - Math.max(a.left,b.left) > 2 &&
@@ -35,7 +35,7 @@
   for (const el of all(".menu, dialog[open], .selection-bar")) {
     if (box(el).bottom > innerHeight + 1 || box(el).top < -1) issues.add(name(el) + " vertical clipping");
   }
-  for (const dialog of all("#feed-dialog[open], #remove-dialog[open], #collection[open], #support[open], #output-dialog[open], .output-controls dialog[open]")) {
+  for (const dialog of all("#media-editor[open], #feed-dialog[open], #remove-dialog[open], #collection[open], #support[open], #output-dialog[open], .output-controls dialog[open]")) {
     if (dialog.scrollHeight > dialog.clientHeight + 2) issues.add(name(dialog) + " controls clipped");
   }
   for (const el of all("#composer-media")) {
@@ -44,7 +44,7 @@
       issues.add("media choices wrapped or clipped");
   }
   if (matchMedia("(pointer: coarse)").matches) {
-    for (const el of all("#library-tools select, #feed-dialog select, #add-feed, .catalog-tools button")) {
+    for (const el of all(".media-editor button, .media-editor select, .media-editor input:not([type=checkbox]), #library-tools select, #feed-dialog select, #add-feed, .catalog-tools button")) {
       const target = parseFloat(getComputedStyle(el).getPropertyValue("--touch-target"));
       if (box(el).height < target) issues.add(name(el) + " short touch target");
     }

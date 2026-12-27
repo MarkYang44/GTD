@@ -71,6 +71,58 @@ class ExtractionBrowserTests(unittest.TestCase):
                 expect(page.get_by_role('link', name='下载音频')).to_be_visible()
                 self.assertEqual(errors, [])
 
+    def test_editor_one_upload_seek_trim_video_and_download(self):
+        page = self.browser.new_page(viewport={'width':390, 'height':844})
+        self.addCleanup(page.close)
+        page.route('https://**/*', lambda route: route.abort())
+        uploads = []
+        page.on('request', lambda r: uploads.append(r.url) if 'multipart/form-data' in r.headers.get('content-type', '') else None)
+        page.goto(self.url + '/extract-audio')
+        page.locator('#video-file').set_input_files(str(self.video))
+        page.click('#extract-editor')
+        expect(page.locator('#media-frame')).to_be_visible()
+        page.keyboard.press('Escape')
+        expect(page.locator('#extract-editor')).to_be_focused()
+        page.click('#extract-editor')
+        page.locator('#media-seek').fill('0.08')
+        page.click('#media-mark-start')
+        expect(page.locator('#media-start')).to_have_value('00:00.08')
+        page.select_option('#media-crop', '1:1')
+        page.select_option('#media-sound', 'mute')
+        page.click('#media-export')
+        expect(page.locator('.status-completed')).to_be_visible(timeout=20000)
+        with page.expect_download() as result:
+            page.locator('.task-actions a').click()
+        self.assertTrue(result.value.suggested_filename.endswith('.mp4'))
+        self.assertGreater(Path(result.value.path()).stat().st_size, 0)
+        self.assertEqual(uploads, [self.url + '/api/extract-audio/inspect'])
+
+    def test_web_editor_exports_selected_audio_files(self):
+        from tests.media_fixture import sample
+        video = self.video.with_name('双音轨.mp4')
+        sample(video)
+        page = self.browser.new_page(viewport={'width': 768, 'height': 900})
+        self.addCleanup(page.close)
+        page.route('https://**/*', lambda route: route.abort())
+        page.goto(self.url + '/extract-audio')
+        page.locator('#video-file').set_input_files(str(video))
+        page.click('#extract-editor')
+        page.click('#media-audio')
+        choices = page.locator('#media-track-list input')
+        expect(choices.nth(0)).not_to_be_checked()
+        expect(choices.nth(1)).to_be_checked()
+        page.click('#media-all')
+        page.select_option('#media-format', 'mp3')
+        page.click('#media-export')
+        links = page.locator('.status-completed a')
+        expect(links).to_have_count(2, timeout=20000)
+        for i, language in enumerate(('eng', 'zho')):
+            with page.expect_download() as result:
+                links.nth(i).click()
+            self.assertIn(language, result.value.suggested_filename)
+            self.assertTrue(result.value.suggested_filename.endswith('.mp3'))
+            self.assertGreater(Path(result.value.path()).stat().st_size, 0)
+
     def test_invalid_file_fails_without_output_link(self):
         context = self.browser.new_context(); self.addCleanup(context.close)
         page = context.new_page()

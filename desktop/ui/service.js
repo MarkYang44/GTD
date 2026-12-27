@@ -275,6 +275,8 @@ export async function startDownload(options, previewId, entryIds) {
   return response;
 }
 
+export const inspectMedia = (path, at, stamp) => api("/api/desktop/media", { path, at, stamp });
+
 export async function startExtraction(body) {
   const response = await api("/api/desktop/extract", body);
   await adopt(response);

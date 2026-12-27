@@ -62,6 +62,8 @@ function fileRow(item) {
   reveal.disabled = missing;
   const more = iconButton("more", t("moreFor", item), () => toggleMenu(more, () => ({
     label: t("moreActions"), align: "end", items: [
+      item.media_type === "video" && !missing && { label: t("mediaTools"), icon: "settings",
+        run: () => actions.mediaTools(item.path, true) },
       { label: t("copyPath"), icon: "copy", run: () => actions.copyValue(item.path, "path") },
       item.url && { label: t("openLink"), icon: "external", run: () => actions.openSource(item.url, "library") },
       item.url && { label: t("copyLink"), icon: "link", run: () => actions.copyValue(item.url, "link") },

@@ -38,7 +38,8 @@ def _create_runtime(application) -> WebRuntime:
     manager, uploads = application.extensions["gtd.dependencies"]
     owns_manager = manager is None
     if uploads is None:
-        uploads = UploadStore(Path(application.config["GTD_UPLOAD_ROOT"]))
+        uploads = UploadStore(Path(application.config["GTD_UPLOAD_ROOT"]),
+                              allow_references=application.config.get("GTD_DESKTOP", False))
 
     # Workers run outside Flask request contexts. Capture this application's store.
     def run_media_task(url, **kwargs):

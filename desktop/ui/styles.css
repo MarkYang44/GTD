@@ -66,6 +66,8 @@
   --task-mark: 18px;
   --task-section: 40px;
   --dialog-width: 700px;
+  --editor-width: 880px;
+  --frame-height: clamp(156px, 30vh, 256px);
   --prompt-width: 480px;
   --nav-height: 60px;
   --button-width: 112px;
@@ -645,7 +647,7 @@ input[type="checkbox"]:disabled { cursor: default; }
   .segmented.compact label > span { padding-inline: var(--space-6); }
 }
 /* bp:composer-medium */ @container (max-width: 912px) {
-  .composer-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .composer-bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .composer[data-mode="links"] .composer-bar { grid-template-columns: repeat(12, minmax(0, 1fr)); }
   .composer[data-mode="links"] .composer-bar > * { grid-column: span 3; }
   .composer[data-mode="links"] .composer-bar > :where(#composer-media, #composer-output, #composer-format, #composer-tracks) { grid-column: span 4; }
@@ -664,8 +666,7 @@ input[type="checkbox"]:disabled { cursor: default; }
   .composer[data-mode="links"] .composer-bar > #composer-media,
   .composer[data-mode="links"] .composer-bar > #composer-output,
   .composer[data-mode="links"][data-media="subtitle"] .composer-bar > #composer-output { grid-column: span 6; }
-  .composer[data-mode="links"] .composer-bar #composer-folder,
-  .composer[data-mode="file"] #composer-submit { grid-column: 1 / -1; }
+  .composer[data-mode="links"] .composer-bar #composer-folder { grid-column: 1 / -1; }
 }
 /* bp:phone */ @container (max-width: 420px) {
   .composer[data-mode="links"] .composer-bar > #composer-media { grid-column: 1 / -1; }

@@ -6,7 +6,9 @@
   <meta name="description" content="GTD Desktop — Generalized Transmedia Downloader">
   <link rel="icon" href="./brand.png">
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./media-tools.css">
   <script src="./bytes.js"></script>
+  <script src="./media-tools.js"></script>
   <script src="./sections.js"></script>
   <script type="module" src="./app.js"></script>
   <title>GTD Desktop</title>
@@ -136,6 +138,7 @@
                   <label><input type="radio" name="composer-media" value="subtitle"><span><svg class="icon" aria-hidden="true"><use href="#i-captions"/></svg><span data-copy="subtitle">Subtitles</span></span></label>
                 </fieldset>
                 <button type="button" class="property" id="composer-output" aria-haspopup="dialog" aria-controls="output-dialog"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="property-value"></span></button>
+                <button type="button" class="property" id="composer-tools" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="property-value" data-copy="mediaTools">Media tools</span></button>
                 <button type="button" class="property" id="composer-format" aria-haspopup="menu" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-audio"/></svg><span class="property-value"></span><svg class="icon property-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
                 <button type="button" class="property" id="composer-tracks" aria-haspopup="menu" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-captions"/></svg><span class="property-value"></span><svg class="icon property-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
                 <button type="button" class="property toggle" id="composer-turbo" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg><span class="property-value" data-copy="turboChip">Turbo</span></button>

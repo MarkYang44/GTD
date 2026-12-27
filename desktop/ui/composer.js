@@ -3,12 +3,12 @@
 import { checkCookies } from "./cookie-check.js";
 import { openOutput } from "./output.js";
 import { codecs, limits, outputSummary } from "./output-values.js";
-import { errorParts } from "./strings.js";
+import { errorParts, formatError } from "./strings.js";
 import { $, fillCallout, isMac, setText, toast } from "./ui.js";
 import { toggleMenu } from "./menu.js";
 import { load, save } from "./prefs.js";
 import { MAX_SELECTED, openCollection } from "./collection.js";
-import { defaultFolder, pickPath, previewLinks, reveal, startDownload, startExtraction } from "./service.js";
+import { defaultFolder, inspectMedia, pickPath, previewLinks, reveal, startDownload, startExtraction } from "./service.js";
 import { flush, state, t, update } from "./store.js";
 
 export const MAX_LINKS = 20;
@@ -199,6 +199,33 @@ async function extractFile() {
   }
 }
 
+export function mediaTools(path = local.file, fromLibrary = false) {
+  if (local.busy || !path) return;
+  local.error = null;
+  window.gtdMediaTools({
+    name: basename(path), destination: folder(), audioFormat: options.extractFormat,
+    tr: (zh, en) => state.language === "zh" ? zh : en,
+    inspect: (at, info) => inspectMedia(path, at, info?.stamp),
+    errorText: error => formatError(error, state.language),
+    pickFolder: current => pickPath("folder", current),
+    submit: async (data, info, download_dir) => {
+      const response = await startExtraction({ path, stamp: info.stamp, download_dir, ...data });
+      if (!fromLibrary) local.file = "";
+      update(s => {
+        s.view = "downloads";
+        s.downloads.scope = "all";
+        s.downloads.query = "";
+      });
+      afterAdd(response, null);
+      flush();
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: 0 });
+        focus();
+      });
+    },
+  });
+}
+
 export async function pickFile() {
   if (local.busy) return;
   try {
@@ -364,6 +391,8 @@ export function render() {
     input.disabled = local.busy;
   }
   $("composer-media").hidden = extracting;
+  $("composer-tools").hidden = !extracting;
+  $("composer-tools").disabled = local.busy || !ready;
   const output = $("composer-output");
   output.hidden = extracting;
   output.disabled = local.busy || !ready;
@@ -454,6 +483,11 @@ for (const input of document.querySelectorAll('input[name="composer-media"]')) {
 }
 $("clear-clip").onclick = () => { clip = null; render(); $("composer-output").focus(); };
 $("composer-output").addEventListener("click", editOutput);
+$("composer-tools").onclick = event => {
+  // WebKit doesn't focus buttons on pointer clicks. Remember where Escape should return.
+  event.currentTarget.focus({ preventScroll: true });
+  mediaTools();
+};
 $("composer-format").addEventListener("click", event => onMenu(event.currentTarget, formatMenu));
 $("composer-tracks").addEventListener("click", event => onMenu(event.currentTarget, tracksMenu));
 $("composer-folder").addEventListener("click", event => onMenu(event.currentTarget, folderMenu));

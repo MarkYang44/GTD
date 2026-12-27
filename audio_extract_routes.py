@@ -5,8 +5,7 @@ from flask import Blueprint, jsonify, render_template, request, send_file
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from download_errors import DownloadFailure, public_error
-from local_audio import MAX_FILE_BYTES
-from task_control import TaskSeed
+from local_audio import MAX_FILE_BYTES, inspect_media, queue_media
 
 
 def with_download_links(batch):
@@ -26,33 +25,54 @@ def extraction_blueprint(manager, store, output_dir=None):
     def page():
         return render_template('extract_audio.html')
 
-    @bp.post('/api/extract-audio')
-    def upload():
-        request.max_content_length = MAX_FILE_BYTES + 1024**2
+    @bp.get('/shared/media-tools.js')
+    @bp.get('/shared/media-tools.css')
+    def editor():
+        return send_file(Path(__file__).parent / 'desktop' / 'ui' / Path(request.path).name)
+
+    @bp.post('/api/extract-audio/inspect', defaults={'inspect': True})
+    @bp.post('/api/extract-audio', defaults={'inspect': False})
+    def upload(inspect):
+        request.max_content_length = 64 * 1024 if request.is_json else MAX_FILE_BYTES + 1024**2
         request.max_form_memory_size = 1024 * 1024
         request.max_form_parts = 8
-        key = None
+        pending = None
         try:
-            mode = request.form.get('audio_format', 'source')
-            files = request.files.getlist('video')
-            if mode not in {'source', 'mp3'} or len(files) != 1 or len(request.files) != 1:
-                return jsonify(error_code='INVALID_UPLOAD', message='请选择一个视频和有效音频格式'), 400
             cleanup()
-            key = store.save(files[0])
-            _, name = store.resolve(key)
-            batch = manager.create_batch([TaskSeed('local', key, title=name)], 'audio', mode, 'standard', output_dir)
+            if request.is_json:
+                body = request.get_json(silent=True)
+                fields = {'key', 'at'} if inspect else {'key', 'media_type', 'audio_format', 'options'}
+                if not isinstance(body, dict) or body.keys() - fields:
+                    return jsonify(error_code='INVALID_REQUEST', message='请求参数无效'), 400
+                key = body.get('key')
+            else:
+                body = {'audio_format': request.form.get('audio_format', 'source')}
+                files = request.files.getlist('video')
+                if body['audio_format'] not in {'source', 'mp3'} or len(files) != 1 or len(request.files) != 1:
+                    return jsonify(error_code='INVALID_UPLOAD', message='请选择一个视频和有效音频格式'), 400
+                key = pending = store.save(files[0])
+            if inspect:
+                path, _ = store.resolve(key)
+                info = inspect_media(path, body.get('at', 0))
+                info.pop('stamp')
+                pending = None
+                return jsonify(key=key, **info)
+            batch = queue_media(manager, store, key, output_dir, body.get('media_type', 'audio'),
+                                body.get('audio_format', 'source'), body.get('options'))
+            pending = None
             return jsonify(batch_id=batch['id'], task_count=batch['total']), 202
         except RequestEntityTooLarge:
-            return jsonify(error_code='UPLOAD_TOO_LARGE', message='视频文件不能超过 2 GiB'), 413
+            return jsonify(error_code='UPLOAD_TOO_LARGE', message='上传内容超过大小限制'), 413
         except DownloadFailure as error:
-            if key:
-                store.remove(key)
-            status = 413 if error.info.error_code == 'UPLOAD_TOO_LARGE' else 507 if error.info.error_code == 'UPLOAD_STORAGE_FULL' else 400
+            status = {'UPLOAD_TOO_LARGE': 413, 'UPLOAD_STORAGE_FULL': 507}.get(error.info.error_code, 400)
             return jsonify(public_error(error)), status
-        except (OSError, ValueError):
-            if key:
-                store.remove(key)
+        except ValueError as error:
+            return jsonify(error_code='INVALID_MEDIA_OPTIONS', message=str(error)), 400
+        except OSError:
             return jsonify(error_code='UPLOAD_STORAGE_FULL', message='无法保存视频或创建输出目录'), 507
+        finally:
+            if pending:
+                store.remove(pending)
 
     @bp.get('/api/extract-audio/batches')
     def history():

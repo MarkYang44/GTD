@@ -67,6 +67,7 @@ class TaskSeed:
     position: int | None = None
     carousel_index: int | None = None
     collection: str = ""
+    local_options: dict | None = None
 
 
 class TaskManager:
@@ -448,6 +449,7 @@ class TaskManager:
                 source.get("position"),
                 source.get("carousel_index"),
                 source.get("collection", ""),
+                source.get("local_options"),
             )
             task = self._new_task(
                 seed,
@@ -513,6 +515,7 @@ class TaskManager:
             "platform": seed.platform,
             "url": seed.url,
             "title": seed.title,
+            **({"local_options": dict(seed.local_options)} if seed.platform == "local" and seed.local_options else {}),
             **({"collection": seed.collection} if seed.collection else {}),
             "position": seed.position or (index if (output_options or {}).get("template") else None),
             "carousel_index": seed.carousel_index,
@@ -607,7 +610,9 @@ class TaskManager:
             }
             url = str(task["url"])
             output_args = {}
-            if task.get("output_options"):
+            if task["platform"] == "local":
+                output_args["local_options"] = dict(task.get("local_options", {}))
+            elif task.get("output_options"):
                 index = task.get("position") or task["index"]
                 output_args = dict(output_options=deepcopy(task["output_options"]), index=index,
                                    total=max(index, len(self._require_batch(batch_id)["tasks"])))

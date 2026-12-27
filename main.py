@@ -654,6 +654,9 @@ def list_formats(inputs):
 
 def main() -> int:
     """解析输入，确认任务并执行批量下载。"""
+    if sys.argv[1:2] == ["--local"]:
+        from local_cli import export_local
+        return export_local(sys.argv[2:])
     if not check_ffmpeg():
         print("⚠️  警告：未检测到 FFmpeg。")
         print("   最高质量音视频的合并及 MP4 封装需要 FFmpeg。")

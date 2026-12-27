@@ -14,7 +14,32 @@ from playwright.sync_api import expect, sync_playwright
 UI = Path(__file__).resolve().parents[2] / "desktop" / "ui"
 CSP = json.loads((UI.parent / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))["app"]["security"]["csp"]
 # Keep transport boundaries observable without depending on private Rust state.
-BRIDGE = r"""
+MEDIA_SAMPLE = r"""
+window.mediaSample = () => {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 360;
+  const ctx = canvas.getContext('2d');
+  const sky = ctx.createLinearGradient(0,0,0,255);
+  sky.addColorStop(0,'#88bbc5'); sky.addColorStop(1,'#ffe0b5');
+  ctx.fillStyle = sky; ctx.fillRect(0,0,640,360);
+  ctx.fillStyle = '#fff4ca'; ctx.beginPath(); ctx.arc(354,148,48,0,Math.PI*2); ctx.fill();
+  for (const [i, fill] of ['#729899','#406e77','#244753'].entries()) {
+    ctx.fillStyle = fill; ctx.beginPath(); ctx.moveTo(0,256);
+    for (let x=0; x<=640; x+=8) ctx.lineTo(x,145+32*i+48*Math.sin(x/74+i)+12*Math.cos(x/32-i));
+    ctx.lineTo(640,256); ctx.fill();
+  }
+  ctx.fillStyle = '#518791'; ctx.fillRect(0,256,640,104);
+  return {stamp:'fixture', key:'preview', width:1920, height:1080, duration:98.25, fps:30,
+          bytes:80783240, codec:'h264', rates:{small:[2100,.00135], balanced:[3670,.0024], high:[5380,.0042]},
+          frame:canvas.toDataURL('image/jpeg'), tracks:[
+            {codec:'aac', channels:2, language:'eng', title:'English', default:true},
+            {codec:'opus', channels:2, language:'zho', title:'普通话'},
+            {codec:'aac', channels:6, title:'Field recording'}]};
+};
+"""
+
+BRIDGE = MEDIA_SAMPLE + r"""
 (() => {
   const settings = {
     download_dir: '', default_download_dir: '/media/GTD', data_dir: '/data/GTD',
@@ -85,6 +110,8 @@ BRIDGE = r"""
       case '/api/download':
         created = true;
         return {batch_id: 'downloads', task_count: 1};
+      case '/api/desktop/media':
+        return window.mediaSample();
       case '/api/desktop/extract':
         extracted = true;
         return {batch_id: 'extract', task_count: 1};
@@ -884,6 +911,114 @@ class DesktopWorkspaceTest(unittest.TestCase):
         page.get_by_role("button", name="Retry (1)").click()
         expect(page.locator("#batch-tasks .task-row")).to_have_attribute("data-tone", "active")
         self.assertEqual(self.call_body("/api/desktop/batch-action")["action"], "retry")
+
+    def test_local_video_editor_at_minimum_window(self):
+        page = self.page
+        page.set_viewport_size({"width": 680, "height": 550})
+        page.fill("#composer-links", "pending draft")
+        page.click("#composer-from-file")
+        page.click("#composer-tools")
+        expect(page.locator("#media-video")).to_be_focused()
+        page.fill("#media-start", "0:08.25")
+        page.fill("#media-end", "4")
+        expect(page.locator("#media-export")).to_be_disabled()
+        page.fill("#media-end", "00:40")
+        page.select_option("#media-crop", "1:1")
+        page.select_option("#media-quality", "small")
+        page.select_option("#media-limit", "720")
+        page.select_option("#media-sound", "mute")
+        page.locator("#media-frame").press("ArrowRight")
+        expect(page.locator("#media-x")).to_have_value("422")
+        page.fill("#media-y", "1")
+        expect(page.locator("#media-export")).to_be_disabled()
+        page.fill("#media-y", "0")
+        page.click("#media-choose")
+        expect(page.locator("#media-summary")).to_contain_text("720 × 720")
+        # 720p square at 30 fps and .045 bits per pixel, 31.75 s, muted.
+        mib = 720 * 720 * 30 * .045 * (40 - 8.25) / 8 / 1024**2
+        expect(page.locator("#media-estimate")).to_contain_text(f"Estimated {mib:.1f} MiB")
+        page.click("#media-export")
+        expect(page.locator("#media-editor")).to_have_count(0)
+        expect(page.locator("#composer-links")).to_have_value("pending draft")
+        self.assertEqual(self.call_body("/api/desktop/extract"), {
+            "path": "/Users/GTD/input 片.mp4", "audio_format": "source", "download_dir": "/media/新的目录",
+            "media_type": "video", "stamp": "fixture", "options": {"quality": "small", "height": 720,
+            "crop": "1080:1080:422:0", "tracks": "mute", "start": 8.25, "end": 40}})
+
+    def test_media_editor_library_tracks_and_cancel(self):
+        page = self.open(CATALOG_BRIDGE, {"width":390, "height":844})
+        page.click("[data-view=library]")
+        row = page.locator("#media-list article").nth(1)
+        def open_editor():
+            row.locator("[aria-haspopup=menu]").click()
+            page.get_by_role("menuitem", name="Media tools").click()
+            expect(page.locator("#media-frame")).to_be_visible()
+        open_editor()
+        page.keyboard.press("Escape")
+        expect(page.locator("#media-editor")).to_have_count(0)
+        expect(row.locator("[aria-haspopup=menu]")).to_be_focused()
+        self.assertFalse(page.evaluate("window.calls.some(c => c.args.path === '/api/desktop/extract')"))
+        open_editor()
+        page.click("#media-audio")
+        page.click("#media-all")
+        page.click("#media-all")
+        expect(page.locator("#media-export")).to_be_disabled()
+        page.locator("#media-track-list label").nth(1).click()
+        page.locator("#media-track-list label").nth(2).click()
+        page.select_option("#media-format", "mp3")
+        page.click("#media-export")
+        expect(page.locator("#view-downloads")).to_be_visible()
+        request = self.call_body("/api/desktop/extract", page)
+        self.assertTrue(request["path"].endswith("Walking the harbour.mp4"))
+        self.assertEqual(request["audio_format"], "mp3")
+        self.assertEqual(request["options"], {"tracks": [2, 3]})
+
+    def test_media_editor_seeks_only_latest_frame(self):
+        page = self.page
+        page.click("#composer-from-file")
+        page.click("#composer-tools")
+        expect(page.locator("#media-frame")).to_be_visible()
+        page.evaluate("""() => {
+          const invoke = window.__TAURI__.core.invoke;
+          window.positions = [];
+          window.__TAURI__.core.invoke = (command, args) => {
+            if (args.path !== '/api/desktop/media') return invoke(command, args);
+            positions.push(args.body.at);
+            document.querySelector('#media-seek').dataset.request = args.body.at;
+            if (positions.length === 1) return new Promise(resolve => {
+              window.finishSeek = () => resolve({frame: null});
+            });
+            return window.mediaSample();
+          };
+        }""")
+        seek = page.locator("#media-seek")
+        seek.fill("1")
+        expect(seek).to_have_attribute("data-request", "1")
+        seek.fill("3")
+        seek.fill("4.5")
+        page.click("#media-mark-start")
+        expect(page.locator("#media-start")).to_have_value("00:04.5")
+        page.evaluate("window.finishSeek()")
+        expect(seek).to_have_attribute("data-request", "4.5")
+        self.assertEqual(page.evaluate("positions"), [1, 4.5])
+        expect(page.locator("#media-frame")).to_be_visible()
+
+    def test_media_editor_silent_video_and_changed_input(self):
+        page = self.page
+        page.evaluate("""() => {
+          const sample = window.mediaSample;
+          window.mediaSample = () => ({...sample(), tracks: []});
+          const original = window.__TAURI__.core.invoke;
+          window.__TAURI__.core.invoke = (command, args) => args.path === '/api/desktop/extract'
+            ? Promise.reject(JSON.stringify({error_code:'INPUT_CHANGED'})) : original(command,args);
+        }""")
+        page.click("#composer-from-file")
+        page.click("#composer-tools")
+        expect(page.locator("#media-audio")).to_be_disabled()
+        page.click("#media-export")
+        expect(page.locator("#media-error")).to_contain_text("source file changed")
+        page.keyboard.press("Escape")
+        expect(page.locator("#composer-tools")).to_be_focused()
 
     def test_native_paths_settings_extraction_and_result_details(self):
         page = self.page

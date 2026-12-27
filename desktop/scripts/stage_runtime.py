@@ -89,13 +89,11 @@ def stage_covers(runtime: Path) -> Path:
     covers.mkdir(exist_ok=True)
     ffmpeg = runtime / "bin" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
     for source in (ROOT / "assets" / "fallback_covers").glob("cover-*"):
-        if source.suffix == ".jpg":
-            shutil.copy2(source, covers)
-        elif source.suffix == ".png":
+        if source.suffix in (".jpg", ".png"):
             subprocess.run([
                 ffmpeg, "-nostdin", "-v", "error", "-y", "-i", source,
-                "-vf", "scale=1200:1200:force_original_aspect_ratio=decrease",
-                "-frames:v", "1", "-q:v", "3", covers / source.with_suffix(".jpg").name,
+                "-vf", "scale='min(1024,iw)':'min(1024,ih)':force_original_aspect_ratio=decrease:flags=lanczos",
+                "-frames:v", "1", "-pix_fmt", "yuvj420p", "-q:v", "4", covers / source.with_suffix(".jpg").name,
             ], check=True)
     return covers
 
@@ -107,7 +105,9 @@ def stage_python(runtime: Path) -> None:
         "--noconfirm", "--name", "gtd-backend", "--distpath", str(BUILD / "python-dist"),
         "--specpath", str(BUILD), "--workpath", str(BUILD / "python-work"),
         "--paths", str(ROOT), "--collect-submodules", "yt_dlp",
-        "--collect-all", "yt_dlp_ejs", "--collect-all", "curl_cffi", "--collect-data", "certifi",
+        "--collect-all", "yt_dlp_ejs", "--collect-data", "certifi",
+        # Bundle curl_cffi as bytecode plus its native module, without duplicate .py files.
+        "--collect-submodules", "curl_cffi", "--copy-metadata", "curl_cffi",
         "--add-data", f"{stage_covers(runtime)}:assets/fallback_covers",
         str(ROOT / "desktop_backend.py"),
     ]

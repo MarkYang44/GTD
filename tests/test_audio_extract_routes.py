@@ -42,6 +42,36 @@ class ExtractionRouteTests(unittest.TestCase):
             time.sleep(.03)
         self.fail('Extraction did not finish')
 
+    @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
+    def test_web_preview_export_and_isolation(self):
+        from tests.media_fixture import sample
+        source = self.root / 'local.mp4'
+        sample(source)
+        route = '/api/extract-audio'
+        inspect = route + '/inspect'
+        for url in (route, inspect):
+            self.assertEqual(self.client.post(url, json={'path': str(source)}).status_code, 400)
+            self.assertEqual(self.client.post(url, json={'key': str(source)}).status_code, 400)
+        result = self.client.post(inspect, data={'video': (io.BytesIO(source.read_bytes()), source.name)})
+        self.assertEqual(result.status_code, 200, result.json)
+        info = result.json
+        self.assertNotIn('stamp', info)
+        key = info['key']
+        self.assertNotEqual(info['frame'], self.client.post(inspect, json={'key': key, 'at': 1}).json['frame'])
+        body = dict(key=key, media_type='video', options={'crop': '1:1', 'tracks': 'mute', 'end': 99})
+        self.assertEqual(self.client.post(route, json=body).status_code, 400)
+        body['options']['end'] = '1.5'
+        video = self.client.post(route, json=body)
+        tasks = self.finish(video.json['batch_id'])['tasks']
+        result = tasks[0]['result']
+        self.assertEqual(result['resolution'], '240×240')
+        with self.client.get(result['download_url']) as stream:
+            self.assertEqual(stream.data, Path(result['filepath']).read_bytes())
+        audio = self.client.post(route, json={'key': key, 'options': {'tracks': 'all'}})
+        self.assertEqual(audio.json['task_count'], 2)
+        self.assertTrue(all(t['status'] == 'completed' for t in self.finish(audio.json['batch_id'])['tasks']))
+        self.assertEqual(len(list(self.store.root.glob('*.bin'))), 1)
+
     def test_reject_missing_invalid_and_empty_uploads(self):
         self.assertEqual(self.client.post('/api/extract-audio').status_code, 400)
         self.assertEqual(self.upload(b'x', mode='wav').status_code, 400)

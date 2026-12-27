@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests/browser")]
 from scripts.design_tokens import sync
 from test_desktop_workspace import (
-    BRIDGE, BULK_BRIDGE, CATALOG_BRIDGE, MIXED_PREVIEW, RECOVERY_BRIDGE, RICH_BRIDGE, SUPPORT_BRIDGE, DesktopWorkspaceTest,
+    BRIDGE, BULK_BRIDGE, CATALOG_BRIDGE, MEDIA_SAMPLE, MIXED_PREVIEW, RECOVERY_BRIDGE, RICH_BRIDGE, SUPPORT_BRIDGE, DesktopWorkspaceTest,
 )
 
 SIZES = {"desktop": (1440, 900), "tablet": (768, 1024), "mobile": (390, 844)}
@@ -45,6 +45,29 @@ def serve(route, client):
 
 FEEDS = ("subscriptions", "subscribe", "feedempty", "review")
 LIBRARY = ("library", "libraryempty", "media")
+
+
+EDITORS = ("crop", "trim", "tracks", "cropinvalid")
+
+
+def editor_scene(page, scene):
+    page.locator("#media-video").wait_for()
+    page.fill("#media-start", "00:08.25")
+    page.fill("#media-end", "00:47")
+    if scene.endswith("tracks"):
+        page.click("#media-audio")
+        page.click("#media-all")
+        target = "#media-track-list"
+    else:
+        page.select_option("#media-crop", "1:1")
+        page.select_option("#media-limit", "720")
+        target = "#media-custom"
+        if scene == "cropinvalid":
+            page.fill("#media-width", "1441")
+    if scene == "trim" or scene == "webcrop":
+        page.locator(".me-body").evaluate("el => el.scrollTop = 0")
+    else:
+        page.locator(target).evaluate("el => el.scrollIntoView({block:'center', behavior:'instant'})")
 
 
 def desktop_scene(page, scene):
@@ -133,7 +156,7 @@ def desktop_scene(page, scene):
             page.locator("#settings-about").evaluate("el => el.scrollIntoView({block:'center'})")
             return
         if scene == "offline":
-            page.evaluate("""window.releases = {app:{current:'0.5.0',status:'limited'},
+            page.evaluate("""window.releases = {app:{current:'0.6.0',status:'limited'},
                 engine:{current:'2026.12.12',status:'offline'}}""")
         page.locator("#check-updates").click()
         page.locator("#support-body .callout").first.wait_for()
@@ -162,9 +185,12 @@ def desktop_scene(page, scene):
         row.locator(".callout").wait_for()
         row.evaluate("row => row.scrollIntoView({block:'center'})")
         return
-    if scene == "file":
+    if scene == "file" or scene in EDITORS:
         page.locator("#composer-from-file").click()
         page.locator("#composer-file").wait_for()
+        if scene in EDITORS:
+            page.click("#composer-tools")
+            editor_scene(page, scene)
         return
     if scene == "collection":
         page.locator("#composer-links").fill("https://youtube.test/watch?list=demo")
@@ -218,8 +244,16 @@ def render(browser, client, output, size, theme, lang, scene, path):
                 page.route("**/api/batch/*", lambda route: route.fulfill(json=dict(batch, tasks=tasks)))
             page.goto("https://web.test" + path)
             page.locator("main").first.wait_for()
-            if scene == "guide":
-                title = "截取片段与单独下载字幕" if lang == "zh" else "Clips and standalone subtitles"
+            if scene in ("webcrop", "webtracks"):
+                page.evaluate(MEDIA_SAMPLE)
+                sample = page.evaluate("window.mediaSample()")
+                page.route("**/api/extract-audio/inspect", lambda route: route.fulfill(json=sample))
+                page.set_input_files("#video-file", {"name":"Sunset · 海边散步.mp4", "mimeType":"video/mp4", "buffer":b"sample"})
+                page.click("#extract-editor")
+                editor_scene(page, scene)
+            if scene in ("guide", "toolguide"):
+                titles = ("截取片段与单独下载字幕", "Clips and standalone subtitles") if scene == "guide" else ("本地媒体工具", "Local media tools")
+                title = titles[0 if lang == "zh" else 1]
                 heading = page.get_by_role("heading", name=title)
                 heading.wait_for()
                 heading.evaluate("el => el.scrollIntoView({block:'center',behavior:'instant'})")
@@ -258,7 +292,7 @@ def render(browser, client, output, size, theme, lang, scene, path):
                 page.locator("#collectionPreviewList").wait_for()
                 page.locator("#collectionPreview").evaluate("el => el.scrollIntoView({block:'start',behavior:'instant'})")
         else:
-            bridge = BRIDGE if scene in ("empty", "file", "collection", "cookies", "recheck", "mixed", "about", "updates",
+            bridge = BRIDGE if scene in (*EDITORS, "empty", "file", "collection", "cookies", "recheck", "mixed", "about", "updates",
                                          "offline", "formats", "preset", "naming", "clip", "subtitles") else RICH_BRIDGE
             if scene in FEEDS + LIBRARY + ("background", "organize"):
                 bridge = CATALOG_BRIDGE
@@ -296,7 +330,7 @@ def render(browser, client, output, size, theme, lang, scene, path):
     finally:
         # A modal and its backdrop are viewport-sized. Capture the whole document on the regular web pages.
         modal = page.locator("dialog[open]").count() > 0
-        page.screenshot(path=output / (name + ".png"), full_page=bool(path) and not modal and scene != "guide", animations="disabled")
+        page.screenshot(path=output / (name + ".png"), full_page=bool(path) and not modal and scene not in ("guide", "toolguide"), animations="disabled")
         page.close()
     if problems:
         print(name, *problems[:5], sep=" | ", flush=True)
@@ -331,11 +365,12 @@ def main():
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     scenes = dict.fromkeys(["cookies", "recheck", "replacement", "bulk", "empty", "downloads", "folders",
-                            "details", "selection", "file", "batches", "settings", "collection", "mixed",
+                            "details", "selection", "file", *EDITORS, "batches", "settings", "collection", "mixed",
                             "diagnostics", "updates", "offline", "about", "formats", "preset", "naming",
                             "clip", "subtitles", "recovery", *FEEDS, *LIBRARY, "background", "organize"])
-    scenes.update(web="/", extract="/extract-audio", webmixed="/", webvideo="/", webaudio="/",
-                  webclip="/", websrt="/", webrecovery="/", guide="/guide")
+    scenes.update(webcrop="/extract-audio", webtracks="/extract-audio",
+                  web="/", extract="/extract-audio", webmixed="/", webvideo="/", webaudio="/",
+                  webclip="/", websrt="/", webrecovery="/", guide="/guide", toolguide="/guide")
     for i, path in enumerate(args.web_path):
         if not path.startswith("/") or path.startswith("//"):
             parser.error("Expected a local route")
