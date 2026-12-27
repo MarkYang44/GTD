@@ -139,6 +139,31 @@ class DesktopTransferTests(TestCase):
             self.assertEqual(task["status"], "completed", task.get("error"))
             self.assertEqual(Path(task["result"]["filepath"]).name, "风景 MP3.mp3")
 
+            # Only mock the channel listing. A new episode goes through the same
+            # queue, network transfer, final naming and media index as a manual task.
+            feeds = app.extensions["gtd.subscriptions"]
+            profile = dict(name="Series", download_dir=str(output.resolve()),
+                           output_options=dict(organize="collection",quality="720p"))
+            post("desktop/subscriptions", action="add", url="https://youtube.com/@studio",
+                 interval=15, auto=True, profile=profile)
+            episodes = [dict(url=short, title="Existing")]
+            feeds.fetch = lambda _: ("海岸/Studio", episodes)
+            feeds.check_due(1)
+            transfers.clear()
+            episodes.insert(0, dict(url="https://www.youtube.com/watch?v=test0000002", title="New"))
+            feeds.check_due(902)
+            self.assertTrue(manager.wait_for_idle(timeout=30))
+            self.assertEqual(feeds.snapshot()["items"][0]["queued"], 1)
+            self.assertEqual(set(transfers), {"/720.mp4"})
+            library = client.get("/api/desktop/library",
+                                 headers={"Authorization":"Bearer local", "Host":"127.0.0.1"}).json["items"]
+            saved, = [item for item in library if item["collection"] == "海岸/Studio"]
+            path = Path(saved["path"])
+            self.assertEqual(path.parent, output.resolve() / "海岸_Studio")
+            self.assertEqual(saved["bytes"], path.stat().st_size)
+            self.assertEqual(saved["uploader"], "Studio/One")
+            self.assertEqual(saved["url"], episodes[0]["url"])
+
         # Bilibili prepares metadata separately before handing it to its CDN
         # recovery layer. Instagram uses a different MP4 selector and remux.
         for extractor, platform, url in (
@@ -151,14 +176,14 @@ class DesktopTransferTests(TestCase):
                  patch("downloader.find_cookie_file", return_value=None), \
                  contextlib.redirect_stdout(StringIO()):
                 transfers.clear()
-                settings = {"quality": "360p", "template": "{platform} {title} - {quality}"}
+                settings = {"quality": "360p", "template": "{platform} {title} - {quality}", "organize":"author"}
                 preview = post("preview", inputs=[url], output_options=settings)
                 row = preview["entries"][0]
-                self.assertEqual(row["filename"], f"{platform} 风景 - 360p.mp4")
+                self.assertEqual(row["filename"], f"Studio_One/{platform} 风景 - 360p.mp4")
                 job = post("download", preview_id=preview["preview_id"], selected_entry_ids=[row["id"]],
                            output_options=settings)
                 self.assertTrue(manager.wait_for_idle(timeout=30))
                 task = manager.snapshot(job["batch_id"])["tasks"][0]
                 self.assertEqual(task["status"], "completed", task.get("error"))
-                self.assertEqual(Path(task["result"]["filepath"]).name, row["filename"])
+                self.assertEqual(Path(task["result"]["filepath"]), output.resolve() / row["filename"])
                 self.assertEqual(set(transfers), {"/360.mp4"})

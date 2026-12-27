@@ -54,7 +54,7 @@ python -m unittest discover -s tests/browser -p 'test_*.py'
 cargo test --locked --manifest-path desktop/src-tauri/Cargo.toml
 ```
 
-The native executable supports `--smoke-test`. It initializes the WebView, starts the packaged backend, checks the app and engine versions, probes the bundled tools and output folder, tests expired-cookie rejection, extracts MP3 from a generated video through the task queue and shuts down. The package collector invokes it with a minimal system `PATH` and a temporary profile that includes Unicode and spaces. Platform downloads can be checked separately against public URLs or with user-provided cookies in Settings.
+The native executable supports `--smoke-test`. It initializes the WebView, starts the packaged backend, checks the app and engine versions, probes the bundled tools and output folder, tests expired-cookie rejection, registers the tray menu, closes the window, extracts MP3 from a generated video, verifies the hidden queue and indexed file, then shuts down. The package collector invokes it with a minimal system `PATH` and a temporary profile that includes Unicode and spaces. Platform downloads can be checked separately against public URLs or with user-provided cookies in Settings.
 
 `tests/test_desktop_transfer.py` uses a temporary loopback HTTP server and a generated silent video. Only site metadata is substituted. The test exercises real yt-dlp transfers, output verification, missing files and repeat detection. The update checker is manual. Its tests substitute GitHub responses, and package smoke tests do not contact GitHub.
 
@@ -64,11 +64,18 @@ The native executable supports `--smoke-test`. It initializes the WebView, start
 
 - `store.js` holds the one state object. Change it through `update()`; every view re-renders once per microtask and skips work whose inputs did not change.
 - `service.js` is the only module that talks to the host: boot, polling (`/api/batches` every second while work is active, every four seconds otherwise), the background loader that fetches each stored batch once, and task actions.
-- `downloads.js` shows one list over every stored batch, scoped by the sidebar and searchable. `composer.js` (links, options, local video extraction) and `collection.js` (the collection picker) add to it. `batches.js` and `settings.js` are the other two views.
+- `downloads.js` shows one list over every stored batch, scoped by the sidebar and searchable. `composer.js` (links, options, local video extraction) and `collection.js` (the collection picker) add to it. `batches.js`, `feeds.js`, `catalog.js` and `settings.js` serve Batches, Subscriptions, Library and Settings.
 - `tasks.js` (rows, details, row menus, selection bar), `menu.js` (accessible menus), `ui.js` (DOM helpers, motion, toasts) and `strings.js` (English and Chinese copy) are shared.
 - Composer options and dismissed failures are per-viewer preferences in `localStorage` (`prefs.js`). Losing them changes nothing else; backend settings and data formats are untouched.
 
 Animate only transform and opacity, keep hover styles behind `(hover: hover) and (pointer: fine)`, and avoid features WebKit 16.6 lacks, such as the popover API, CSS nesting and `@starting-style`.
+
+## Subscriptions and media library
+
+- The production sidecar starts one subscription worker. The first successful read seeds `feed_seen`. A check reads at most 50 uploads or a playlist of up to 500 entries. It saves discoveries before submitting them through the existing task manager. Initial items never enqueue. Changes to the subscription invalidate a running check. Tests inject a reader and a clock value into `Subscriptions.check_due`.
+- `DesktopHistory` extends the SQLite history store. The first launch indexes completed files from existing history. A new task result and its library entry commit together. Forgetting an item clears its metadata and keeps the ID to avoid reindexing. File status refreshes use the saved paths outside the transaction.
+- Visible windows reuse the queue poll for the subscription badge. Closing a window hides it only after successfully registering the opt-in background menu. A native worker samples session counters every ten seconds. It can post counts while hidden when notifications are enabled. Quit shuts down the sidecar and preserves unfinished tasks for manual recovery.
+- Rebuild with `desktop/scripts/build_media.sh` after changing the media recipe. Keep the FFmpeg libraries next to both executables. Staging trims local symbols from the macOS Node executable, copies the Python runtime once and maps repeated Rust notices to a single file per distinct text.
 
 ## Output profiles
 

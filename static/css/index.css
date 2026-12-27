@@ -372,6 +372,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   cursor: pointer;
 }
 .output-options .check input { accent-color: var(--accent-ink); width: var(--task-mark); height: var(--task-mark); }
+.section-inputs .archive-choice { margin-block: var(--space-8); }
 .section-inputs [data-part="chapter"], .section-inputs [data-part="note"] { margin-bottom: var(--space-8); }
 .section-inputs .field-hint { margin-top: var(--space-8); }
 .section-inputs [data-part="range"] .output-label:first-child { grid-column: 1 / -1; }

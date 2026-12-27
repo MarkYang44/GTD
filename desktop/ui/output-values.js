@@ -6,8 +6,7 @@ export function outputSummary(profile, t) {
 }
 
 export function describeVariant(row, t) {
-  const unit = row.bytes >= 1024 ** 3 ? "GiB" : "MiB";
-  const size = row.bytes ? "≈" + (row.bytes / (unit === "GiB" ? 1024 ** 3 : 1024 ** 2)).toFixed(1) + "\u00a0" + unit : t("unknownSize");
+  const size = row.bytes ? "≈" + window.gtdSize(row.bytes) : t("unknownSize");
   const fps = row.fps ? Number(row.fps.toFixed(2)) + " fps" : "";
   return [row.resolution, fps, codecs[row.codec], size].filter(Boolean).join(" · ");
 }

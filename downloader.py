@@ -23,7 +23,7 @@ import network_settings  # Apply direct networking to this process and helpers.
 import audio_output
 import download_progress
 import download_options
-from file_naming import format_stem, name_fields, render_stem
+from file_naming import archive_folder, format_stem, name_fields, render_stem
 from media_sections import clip_range, section_stem
 from media_profile import attach_selector, normalize_output
 import bilibili_recovery
@@ -428,11 +428,13 @@ def _claim_final_output_with_version(
     filepath: Path,
     final_stem: str,
     output_version: int,
+    folder: str = "",
 ) -> tuple[Path, int]:
     return output_files.claim_final_output_with_version(
         filepath,
         final_stem,
         output_version,
+        folder=folder,
         os_module=os,
         validate_version=_validate_output_version,
     )
@@ -679,6 +681,9 @@ def _build_download_result(
         "cover_source": cover_source,
         "fallback_cover": fallback_cover,
     }
+    uploader = info.get("uploader") or info.get("channel") or info.get("creator")
+    if uploader:
+        result["uploader"] = str(uploader)[:180]
     if "_subtitle_status" in info:
         result.update(subtitle_status=info["_subtitle_status"], subtitle_tracks=info["_subtitle_tracks"], subtitle_warnings=info["_subtitle_warnings"])
     if media_type == AUDIO:
@@ -760,6 +765,7 @@ def _finalize_download_output(
     output_version: int,
     *,
     custom_stem: str | None = None,
+    folder: str = "",
 ) -> tuple[Path, AudioOutputProfile | None, int]:
     """Claim a visible output name and retain the metadata for its real file."""
     _validate_output_version(output_version)
@@ -770,7 +776,7 @@ def _finalize_download_output(
         profile = _profile_for_output_path(profile, filepath)
     if custom_stem:
         filepath, output_version_actual = _claim_final_output_with_version(
-            filepath, custom_stem, output_version,
+            filepath, custom_stem, output_version, folder=folder,
         )
     elif media_type == AUDIO:
         if output_version == 1:
@@ -807,7 +813,7 @@ def _finalize_download_output(
 
 def _private_template(options, output_options, output_dir, workspace):
     # Avoid feeding a template or a long title to yt-dlp when GTD owns final naming.
-    if output_options and (output_options.get("template") or output_options.get("end")):
+    if output_options and (output_options.get("template") or output_options.get("end") or output_options.get("organize")):
         base = str(output_dir / f"GTD [.__mvd_{workspace.name}]").replace("%", "%%")
         options["outtmpl"] = base + ".%(ext)s"
 
@@ -817,12 +823,15 @@ def _default_template(platform):
 
 
 def _custom_name(options, info, platform, index, profile=None):
-    if not options or not (options.get("template") or options.get("end")):
+    if not options or not (options.get("template") or options.get("end") or options.get("organize")):
         return {}
     template = options.get("template") or _default_template(platform)
     stem = render_stem(template, info, platform, index, profile.used if profile else None)
     suffix = f" [{_audio_quality_label(profile)}]" if profile and not options.get("template") else ""
-    return {"custom_stem": section_stem(stem, options, suffix=suffix)}
+    name = {"custom_stem": section_stem(stem, options, suffix=suffix)}
+    if options.get("organize"):
+        name["folder"] = archive_folder(options, name_fields(info, platform), options.get("_collection"))
+    return name
 
 
 def _section_options(options, section, audio):
@@ -849,7 +858,8 @@ def _export_captions(url, platform, output_dir, workspace, index, total, options
     template = options.get("template") or _default_template(platform)
     stem = format_stem(template, name_fields(info, platform), index, "SRT", "SRT")
     stem = section_stem(stem, options, codes)
-    path, actual = _claim_final_output_with_version(private, stem, version)
+    folder = archive_folder(options, name_fields(info, platform), options.get("_collection"))
+    path, actual = _claim_final_output_with_version(private, stem, version, folder)
     result = _build_download_result(info, path, PLATFORM_NAMES[platform], SUBTITLE, STANDARD,
                                     STANDARD, False, AccelerationPlan(False, None, 0),
                                     output_version_actual=actual)
@@ -1035,10 +1045,13 @@ def download_video(
     output_dir: str | Path | None = None,
     subtitle_options: dict | None = None,
     output_options: dict | None = None,
+    collection_title: str = "",
 ) -> Optional[DownloadResult]:
     """自动识别平台并使用 yt-dlp 下载单个视频。"""
     subtitle_options = normalize_subtitle_options(subtitle_options, media_type)
     output_options = normalize_output(output_options, media_type)
+    if collection_title and output_options.get("organize") == "collection":
+        output_options["_collection"] = collection_title
     platform = platform or detect_platform(url)
     if platform is None:
         print(f"\n❌ 无法识别视频平台: {url}")
@@ -1313,6 +1326,7 @@ def download_tasks(
     output_dir: str | Path | None = None,
     subtitle_options: dict | None = None,
     output_options: dict | None = None,
+    collections: dict[str, str] | None = None,
 ) -> list[tuple[VideoTask, Optional[DownloadResult]]]:
     """最多并行执行三个任务，Instagram 同时一项，并保持结果顺序。
 
@@ -1402,6 +1416,7 @@ def download_tasks(
                     output_dir=output_dir,
                     raise_errors=True,
                     **({"output_options": output_options} if output_options else {}),
+                    **({"collection_title": collections[url]} if collections and url in collections else {}),
                     **({"subtitle_options": subtitle_options} if subtitle_options else {}),
                 )
                 if result is None:

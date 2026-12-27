@@ -51,7 +51,7 @@ def _create_runtime(application) -> WebRuntime:
             max_instagram=1, max_batches=application.config["GTD_MAX_STORED_BATCHES"],
             capability_aware_runner=True,
             directory_preparer=application.config.get("GTD_DIRECTORY_PREPARER", _prepare_output_dir),
-            history_store=TaskHistoryStore(application.config["GTD_HISTORY_PATH"]))
+            history_store=application.config.get("GTD_HISTORY_STORE") or TaskHistoryStore(application.config["GTD_HISTORY_PATH"]))
     try:
         manager.cleanup_inputs("local", uploads.cleanup)
     except BaseException:

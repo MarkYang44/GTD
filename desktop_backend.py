@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import sqlite3
 from socketserver import TCPServer
 import sys
 from tempfile import NamedTemporaryFile
@@ -27,6 +28,8 @@ from app import create_app
 from download_errors import DownloadFailure, public_error
 from download_requests import normalize_presets
 from desktop_cookie_check import check_session
+from desktop_library import DesktopHistory
+from subscriptions import Subscriptions
 from desktop_support import check_updates, diagnostics
 from media_sources import PLATFORM_NAMES, detect_collection_platform, detect_platform
 from output_files import ensure_downloads_dir, prepare_output_dir
@@ -92,7 +95,8 @@ class DesktopSettings:
         self.cookies.mkdir(mode=0o700, exist_ok=True)
         self.default_dir = default_download_dir
         self.lock = RLock()
-        self.values = {"theme": "system", "language": "en", "download_dir": "", "presets": []}
+        self.values = {"theme": "system", "language": "en", "download_dir": "", "presets": [],
+                       "background": False, "notifications": False}
         if self.file.is_file():
             try:
                 saved = json.loads(self.file.read_text(encoding="utf-8"))
@@ -106,8 +110,10 @@ class DesktopSettings:
 
     @staticmethod
     def _validate(changes):
-        if not isinstance(changes, dict) or changes.keys() - {"theme", "language", "download_dir", "presets"}:
+        if not isinstance(changes, dict) or changes.keys() - {"theme", "language", "download_dir", "presets", "background", "notifications"}:
             raise ValueError("设置无效 / Invalid settings.")
+        if any(type(changes[k]) is not bool for k in ("background", "notifications") if k in changes):
+            raise ValueError("后台选项无效 / Invalid background preferences.")
         if "presets" in changes:
             changes = {**changes, "presets": normalize_presets(changes["presets"])}
         if "theme" in changes and changes["theme"] not in ("system", "light", "dark"):
@@ -160,14 +166,19 @@ def _error(code, message, status=400):
 
 def create_desktop_app(data_dir: Path, download_dir: Path, token: str):
     settings = DesktopSettings(data_dir, download_dir)
+    history = DesktopHistory(data_dir / "tasks.sqlite3")
     application = create_app({
         "GTD_DESKTOP": True,
         "GTD_DOWNLOAD_DIR": download_dir,
         "GTD_DIRECTORY_PREPARER": settings.prepare_directory,
-        "GTD_HISTORY_PATH": data_dir / "tasks.sqlite3",
+        "GTD_HISTORY_PATH": history.path,
+        "GTD_HISTORY_STORE": history,
         "GTD_UPLOAD_ROOT": data_dir / "audio_uploads",
         "MAX_CONTENT_LENGTH": 512 * 1024,
     })
+
+    subscriptions = Subscriptions(history, lambda: get_runtime(application).task_manager)
+    application.extensions["gtd.subscriptions"] = subscriptions
 
     @application.before_request
     def guard():
@@ -178,7 +189,7 @@ def create_desktop_app(data_dir: Path, download_dir: Path, token: str):
             return _error("ACCESS_DENIED", "Forbidden", 403)
         if request.endpoint not in DOWNLOAD_ROUTES and request.endpoint not in {
             "desktop_settings", "desktop_cookies", "desktop_cookie_check", "desktop_extract", "desktop_batch_action",
-            "desktop_updates", "desktop_diagnostics",
+            "desktop_updates", "desktop_diagnostics", "desktop_content", "desktop_activity",
         }:
             return _error("UNKNOWN_ROUTE", "Not found", 404)
 
@@ -192,6 +203,26 @@ def create_desktop_app(data_dir: Path, download_dir: Path, token: str):
             return _error("INVALID_SETTINGS", str(error))
         except OSError:
             return _error("SETTINGS_WRITE_FAILED", "无法保存设置 / Could not save settings.", 507)
+
+    @application.get("/api/desktop/activity")
+    def desktop_activity():
+        return jsonify(**get_runtime(application).task_manager.activity(), updates=subscriptions.updates)
+
+    @application.route("/api/desktop/library", methods=["GET", "POST"])
+    @application.route("/api/desktop/subscriptions", methods=["GET", "POST"])
+    def desktop_content():
+        feeds = request.path.endswith("/subscriptions")
+        try:
+            if request.method == "GET":
+                return jsonify(subscriptions.snapshot() if feeds else history.library())
+            body = request.get_json(silent=True)
+            if not isinstance(body, dict):
+                return _error("INVALID_REQUEST", "Expected a JSON object.")
+            return jsonify(subscriptions.change(body) if feeds else history.library(body))
+        except ValueError as exc:
+            return _error("INVALID_REQUEST", str(exc))
+        except (sqlite3.Error, OSError):
+            return _error("STORAGE_FAILED", "本地存储不可用 / Local storage is unavailable.", 507)
 
     @application.post("/api/desktop/updates")
     def desktop_updates():
@@ -361,6 +392,8 @@ def main():
         parent_closed.set()
 
     Thread(target=watch_parent, daemon=True, name="parent-watch").start()
+    subscriptions = application.extensions["gtd.subscriptions"]
+    subscriptions.start()
     print(f"GTD_READY {server.server_port}", file=ready_output, flush=True)
     try:
         # EOF can arrive before serving the first request.
@@ -368,6 +401,7 @@ def main():
             server.handle_request()
     finally:
         try:
+            subscriptions.stop()
             server.server_close()
             manager.suspend()
             manager.shutdown(wait=manager.wait_for_idle(2))

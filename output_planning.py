@@ -6,7 +6,7 @@ import re
 from download_errors import DownloadFailure
 from media_sections import chapters, clip_range, duration, language_choices, section_stem, selected_languages
 from audio_output import audio_output_profile, audio_quality_label
-from file_naming import format_stem, name_fields
+from file_naming import archive_folder, format_stem, name_fields
 from media_profile import CODECS, choose_variant, describe_formats
 
 
@@ -89,6 +89,9 @@ def output_plan(entry, preferences, subtitles):
         suffix = ""
     stem = format_stem(template, fields, entry.position if entry else 1, quality, codec)
     stem = section_stem(stem, options, codes, suffix)
+    folder = archive_folder(options, fields, entry.collection if entry else "")
+    if folder:
+        stem = f"{folder}/{stem}"
     return {
         "chapters": source.get("chapters", []), "duration": source.get("duration"),
         "languages": languages, "error_code": error.error_code if error else None,
@@ -108,7 +111,7 @@ def decorate_preview(preview, preferences, subtitles):
         plan = output_plan(entry, preferences, subtitles)
         if plan["variant"]:
             item["variant"] = plan["variant"]
-        if preferences.media_type == "subtitle" or any(k in preferences.output_options for k in ("template", "end")):
+        if preferences.media_type == "subtitle" or any(k in preferences.output_options for k in ("template", "end", "organize")):
             item["filename"] = plan["filename"]
         if plan["codec_fallback"]:
             item["codec_fallback"] = True

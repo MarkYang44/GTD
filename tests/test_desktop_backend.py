@@ -39,6 +39,36 @@ class DesktopBackendTests(unittest.TestCase):
         self.assertEqual(self.client.get("/", headers=self.auth).status_code, 404)
         self.assertEqual(self.client.post("/api/select-directory", headers=self.auth).status_code, 404)
 
+    def test_private_library_subscriptions_session_and_settings(self):
+        activity, library, subs = ("/api/desktop/" + path for path in ("activity", "library", "subscriptions"))
+        for path in (activity, library, subs):
+            self.assertEqual(self.client.get(path).status_code, 403)
+            self.assertEqual(self.client.get(path, headers={**self.auth,"Origin":"null"}).status_code, 403)
+        self.assertEqual(self.client.get(activity, headers=self.auth).json,
+                         dict(active=0, queued=0, failed=0, completed=0, updates=0))
+        self.assertEqual(self.client.get(library, headers=self.auth).json, {"items":[]})
+        for path in (library, subs):
+            self.assertEqual(self.client.post(path, headers=self.auth, json=[]).status_code, 400)
+        settings = "/api/desktop/settings"
+        self.assertFalse(self.client.get(settings, headers=self.auth).json["background"])
+        self.assertEqual(self.client.post(settings, headers=self.auth, json={"background":"yes"}).status_code, 400)
+        enabled = self.client.post(settings, headers=self.auth, json={"background":True,"notifications":True})
+        self.assertTrue(enabled.json["notifications"])
+        body = dict(action="add", url="https://youtube.com/@PublicChannel", auto=False, interval=60,
+                    profile=dict(name="Source", download_dir=str(self.downloads), media_type="audio", audio_format="source"))
+        saved = self.client.post(subs, headers=self.auth, json=body)
+        self.assertEqual(saved.status_code, 200)
+        row, = saved.json["items"]
+        self.assertFalse(row["initialized"])
+        self.assertEqual(self.client.post(subs, headers=self.auth, json=body).status_code, 400)
+        self.assertEqual(self.client.get("/api/batches", headers=self.auth).json["feeds"]["pending"], 0)
+        other = create_desktop_app(self.data, self.downloads, "secret")
+        self.addCleanup(get_runtime(other).task_manager.shutdown)
+        client = other.test_client()
+        self.assertTrue(client.get(settings, headers=self.auth).json["background"])
+        self.assertEqual(client.get(subs, headers=self.auth).json["items"], [row])
+        self.assertFalse(client.post(subs, headers=self.auth, json=dict(action="remove",id=row["id"])).json["items"])
+
     def test_settings_save_atomically_and_validate_directory(self):
         path = "/api/desktop/settings"
         response = self.client.get(path, headers=self.auth)

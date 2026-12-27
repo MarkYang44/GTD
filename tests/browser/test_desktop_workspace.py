@@ -115,6 +115,55 @@ BRIDGE = r"""
 })();
 """
 
+CATALOG_BRIDGE = BRIDGE + r"""
+(() => {
+  const original = window.__TAURI__.core.invoke;
+  const profile = {name:'Studio', media_type:'video', download_dir:'/media/Studio', output_options:{quality:'1080p', codec:'h264', organize:'author'}};
+  const now = Math.floor(Date.now()/1000);
+  const feed = {id:'coast', url:'https://www.youtube.com/@studio/videos', title:'Coastal Studio', profile, enabled:true,
+    initialized:true, checked:now - 300, due:now + 3300, interval:60, pending:[
+      {url:'https://youtu.be/aaaaaaaaaaa',title:'01  Sunrise over the bay · 4K'},
+      {url:'https://youtu.be/bbbbbbbbbbb',title:'02  Walking the harbour · 海边散步'},
+      {url:'https://youtu.be/ccccccccccc',title:'03  Reflections in the water • ' + 'Islands / '.repeat(14)}]};
+  const channel = {id:'field', title:'山与海之间 · 行走笔记', url:'https://space.bilibili.com/123/video',
+    interval:360, auto:true, pending:[], profile:{...profile, media_type:'subtitle', output_options:{language:'en'}}};
+  let feeds = [feed, {...feed,...channel, error:'RATE_LIMITED'},
+               {...feed, id:'city', title:'City soundscapes', enabled:false, pending:[]}];
+  let files = [
+    ['a','Morning tide.en.srt','subtitle',1207,'youtube','Coastal Studio'],
+    ['b','Walking the harbour.mp4','video',96982213,'youtube','Coastal Studio'],
+    ['c','遥远的星空 · 第一集.zh.srt','subtitle',701,'bilibili','观星笔记'],
+    ['d','City soundscapes 01.wav','audio',1392983,'local',''],
+    ['e','Reflections in the water • ' + 'Islands – '.repeat(14) + '.mp4','video',null,'youtube','Coastal Studio'],
+  ].map(([id,name,media_type,bytes,platform,uploader],i)=>({id,name,media_type,bytes,platform,uploader,
+    path:'/Volumes/Archive/Field recordings/旅行素材/Recordings/'+name,created:now-60*i,favorite:i===1,
+    url:platform==='youtube' ? 'https://www.youtube.com/watch?v='+id.repeat(11) : ''}));
+  window.__TAURI__.core.invoke = async (command,args) => {
+    if (args?.path === '/api/desktop/settings') return {presets:[profile], ...await original(command,args)};
+    if (args?.path === '/api/batches') return {...await original(command,args),
+      feeds:{revision:1, pending:window.emptyCatalog ? 0 : feeds.reduce((n,i)=>n+i.pending.length,0)}};
+    if (!['/api/desktop/subscriptions','/api/desktop/library'].includes(args?.path)) return original(command,args);
+    window.calls.push({command,args});
+    const body = args.body || {}, {id,action,urls} = body;
+    if (args.path.endsWith('library')) {
+      if (action === 'forget') files = files.filter(item=>item.id!==id);
+      else if (action) files.find(item=>item.id===id).favorite = action==='favorite';
+      return {items:structuredClone(window.emptyCatalog ? [] : files)};
+    }
+    if (action==='add') {
+      if (!body.url.startsWith('https://')) throw new Error('Invalid URL');
+      feeds.push({...feed,...body,title:body.url,id:'new',pending:[]});
+    }
+    const item = feeds.find(item=>item.id===id);
+    if (action==='remove') feeds = feeds.filter(item=>item.id!==id);
+    if (action==='edit') Object.assign(item,body);
+    if (action==='resume' || action==='pause') item.enabled=action==='resume';
+    if (urls) item.pending=item.pending.filter(entry=>!urls.includes(entry.url));
+    return {items:structuredClone(window.emptyCatalog ? [] : feeds),queued:action==='download' ? urls.length : 0};
+  };
+})();
+"""
+
 # A running batch with every task state plus an older finished batch, for list and batch views.
 RICH_BRIDGE = r"""
 (() => {
@@ -274,6 +323,103 @@ class DesktopWorkspaceTest(unittest.TestCase):
     def call_body(self, path, page=None):
         return (page or self.page).evaluate("(path) => window.calls.findLast(call => call.args.path === path).args.body", path)
 
+    def test_subscription_workflow_preserves_saved_profile_and_review_choices(self):
+        page = self.open(CATALOG_BRIDGE, {"width": 680, "height": 550})
+        page.click("[data-view=subscriptions]")
+        page.click("#add-feed")
+        expect(page.locator("#feed-auto")).not_to_be_checked()
+        expect(page.locator("#feed-organize")).to_have_value("collection")
+        page.fill("#feed-url", "bad")
+        page.click("#feed-save")
+        expect(page.locator("#feed-notice")).to_be_visible()
+        page.fill("#feed-url", "https://www.youtube.com/@FieldNotes")
+        page.select_option("#feed-profile", label="Studio")
+        expect(page.locator("#feed-organize")).to_have_value("author")
+        expect(page.locator("#feed-folder")).to_have_value("/media/Studio")
+        page.click("#feed-browse")
+        page.select_option("#feed-interval", "360")
+        page.check("#feed-auto")
+        page.click("#feed-save")
+        expect(page.locator("#feed-dialog")).to_be_hidden()
+        url = "/api/desktop/subscriptions"
+        body = self.call_body(url, page)
+        self.assertEqual((body["action"], body["auto"], body["interval"]), ("add", True, 360))
+        self.assertEqual(body["profile"]["download_dir"], "/media/新的目录")
+        self.assertEqual(body["profile"]["output_options"], {"quality":"1080p","codec":"h264","organize":"author"})
+        page.click('[data-key=new] .catalog-tools button:last-child')
+        page.get_by_role("menuitem", name="Edit subscription").click()
+        expect(page.locator("#feed-url")).to_have_attribute("readonly", "")
+        expect(page.locator("#feed-folder")).to_have_value("/media/新的目录")
+        page.uncheck("#feed-auto")
+        page.click("#feed-save")
+        expect(page.locator("#feed-dialog")).to_be_hidden()
+        self.assertEqual(self.call_body(url, page)["profile"], body["profile"])
+        page.locator(".feed-review summary").click()
+        page.locator(".feed-choices input").nth(1).check()
+        page.click('[data-key=coast] button[aria-label^="Pause"]')
+        expect(page.locator('[data-key=coast] button[aria-label^="Resume"]')).to_be_visible()
+        page.click(".feed-review .primary")
+        self.assertEqual(self.call_body(url, page)["urls"], ["https://youtu.be/bbbbbbbbbbb"])
+        page.click(".feed-review .ghost")
+        page.click(".feed-review .secondary")
+        expect(page.locator(".feed-review")).to_have_count(0)
+        page.click('[data-key=new] .catalog-tools button:last-child')
+        page.get_by_role("menuitem", name="Unsubscribe").click()
+        page.click("#remove-item")
+        expect(page.locator("[data-key=new]")).to_have_count(0)
+
+    def test_library_filter_favorite_missing_and_confirm_remove(self):
+        page = self.open(CATALOG_BRIDGE, {"width":390, "height":844})
+        page.click("[data-view=library]")
+        rows = page.locator("#media-list article")
+        expect(rows).to_have_count(5)
+        expect(rows.first).to_contain_text("1.18 KiB")
+        page.select_option("#library-kind", "subtitle")
+        expect(rows).to_have_count(2)
+        expect(rows.last).to_contain_text("701 B")
+        page.fill("#library-search", "coastal")
+        expect(page.locator("#library-summary")).to_have_text("1 file · 1.18 KiB")
+        expect(rows).to_have_count(1)
+        rows.first.locator(".catalog-copy").click()
+        expect(rows.first.locator("code")).to_contain_text("旅行素材")
+        rows.first.locator(".favorite").click()
+        expect(rows.first.locator(".favorite")).to_have_attribute("aria-pressed", "true")
+        page.fill("#library-search", "")
+        page.select_option("#library-kind", "")
+        page.select_option("#library-state", "favorites")
+        page.select_option("#library-sort", "bySize")
+        expect(rows).to_have_count(2)
+        expect(rows.first).to_contain_text("harbour")
+        page.select_option("#library-state", "notFound")
+        expect(rows).to_have_count(1)
+        expect(rows.first.locator(".catalog-tools button").nth(1)).to_be_disabled()
+        for button in ("keep-item", "remove-item"):
+            rows.first.locator(".catalog-tools button").last.click()
+            page.get_by_role("menuitem", name="Remove from library").click()
+            page.click("#" + button)
+            expect(page.locator("#remove-dialog")).to_be_hidden()
+        expect(rows).to_have_count(0)
+        self.assertEqual(self.call_body("/api/desktop/library", page), {"action":"forget","id":"e"})
+
+    def test_background_settings_shortcuts_and_phone_filters(self):
+        page = self.open(CATALOG_BRIDGE + "Object.defineProperty(navigator,'platform',{value:'Win32'});",
+                         {"width":390, "height":844})
+        page.click("#scope-picker")
+        page.get_by_role("menuitemradio", name="Completed").click()
+        expect(page.locator("#downloads-title")).to_have_text("Completed")
+        page.keyboard.press("Control+7")
+        expect(page.locator("#view-subscriptions")).to_be_visible()
+        page.keyboard.press("Control+8")
+        page.keyboard.press("Control+f")
+        expect(page.locator("#library-search")).to_be_focused()
+        page.click("[data-view=settings]")
+        expect(page.locator("#notifications")).to_be_hidden()
+        page.check("#background")
+        page.check("#notifications")
+        self.assertEqual(self.call_body("/api/desktop/settings", page), {"notifications":True})
+        page.uncheck("#background")
+        expect(page.locator("#alerts-row")).to_be_hidden()
+
     def test_media_selector_never_wraps_at_common_window_sizes(self):
         page = self.page
         page.wait_for_selector("#status-dot[data-connection=ready]")
@@ -365,6 +511,7 @@ class DesktopWorkspaceTest(unittest.TestCase):
         page.fill("#output-template", "../{title}")
         expect(page.locator("#output-error")).to_be_visible()
         expect(page.locator("#output-apply")).to_be_disabled()
+        page.select_option('[data-part="organize"]', "author")
         page.fill("#output-template", "{index} {title} ")
         page.click('[data-token="quality"]')
         expect(page.locator("#template-example")).to_contain_text("001 Kyoto Walk 1080p.mp4")
@@ -379,7 +526,7 @@ class DesktopWorkspaceTest(unittest.TestCase):
         expect(page.locator("#preset-status")).to_contain_text("saved")
         item, = self.call_body("/api/desktop/settings")["presets"]
         self.assertNotIn("youtube.test", str(item))
-        self.assertEqual(item["output_options"], {"quality": "1080p", "codec": "h264", "template": "{index} {title} {quality}"})
+        self.assertEqual(item["output_options"], {"quality": "1080p", "codec": "h264", "template": "{index} {title} {quality}", "organize": "author"})
         page.click("#output-reset")
         expect(page.locator("#output-quality")).to_have_value("best")
         page.select_option("#output-preset", "Archive")
@@ -405,7 +552,7 @@ class DesktopWorkspaceTest(unittest.TestCase):
         expect(page.locator("#output-preset")).to_have_value(name)
         self.assertGreaterEqual(page.locator("#output-preset").bounding_box()["height"], 34)
         page.click("#preset-edit")
-        self.assertTrue(page.locator(".output-body").evaluate(
+        self.assertTrue(page.locator("#output-dialog .output-body").evaluate(
             "el => el.scrollWidth <= el.clientWidth + 2"))
         page.click("#preset-cancel")
         page.keyboard.press("Escape")

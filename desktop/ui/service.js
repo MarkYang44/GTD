@@ -68,10 +68,15 @@ export function refresh() {
     })
     .finally(() => {
       poll = null;
-      pollTimer = setTimeout(refresh, state.batches.some(busyBatch) ? 1000 : 4000);
+      if (!document.hidden) pollTimer = setTimeout(refresh, state.batches.some(busyBatch) ? 1000 : 4000);
     });
   return poll;
 }
+
+document.addEventListener("visibilitychange", () => {
+  clearTimeout(pollTimer);
+  if (!document.hidden) refresh();
+});
 
 // A finished snapshot stays valid until its summary moves (a retry or redownload changes the counts).
 function isStale(summary) {
@@ -92,11 +97,12 @@ function recovery(batch) {
 }
 
 async function pollOnce() {
-  const { batches } = await api("/api/batches");
+  const { batches, feeds } = await api("/api/batches");
   batches.forEach(recovery);
   const present = new Set(batches.map(batch => batch.id));
   update(s => {
     s.batches = batches;
+    s.feeds = feeds;
     let pruned = false;
     for (const id of [...s.snapshots.keys()]) {
       if (!present.has(id)) {
@@ -238,6 +244,8 @@ export async function setCookies(platform, path) {
   update(s => applySettings(s, settings));
 }
 
+export const library = change => api("/api/desktop/library", change);
+export const subscriptions = change => api("/api/desktop/subscriptions", change);
 export const checkSessions = body => api("/api/desktop/cookie-check", body);
 export const checkUpdates = () => api("/api/desktop/updates", {});
 export const runDiagnostics = task => api("/api/desktop/diagnostics",

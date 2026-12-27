@@ -38,6 +38,7 @@ class TaskResult(TypedDict, total=False):
     title: str
     filepath: str
     filesize: str
+    uploader: str
     platform: str
     media_type: str
     format: str
@@ -85,6 +86,7 @@ class TaskState(ProgressSnapshot, total=False):
     url: str
     title: str | None
     position: int | None
+    collection: str
     carousel_index: int | None
     media_type: str
     audio_format: str

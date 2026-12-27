@@ -16,7 +16,7 @@ def normalize_output(value=None, media_type="video"):
     """Omit default choices so old history and default submissions still compare equal."""
     if value is None:
         return {}
-    if not isinstance(value, dict) or value.keys() - {"quality", "codec", "template", "start", "end", "language", "secondary"}:
+    if not isinstance(value, dict) or value.keys() - {"quality", "codec", "template", "organize", "start", "end", "language", "secondary"}:
         raise ValueError("下载选项无效 / Invalid output options.")
     quality, codec = value.get("quality", "best"), value.get("codec", "auto")
     if quality not in QUALITIES or not isinstance(codec, str) or codec not in ("auto", *CODECS):
@@ -29,6 +29,11 @@ def normalize_output(value=None, media_type="video"):
     if result and media_type != "video":
         raise ValueError("画质和视频编码仅适用于视频 / Quality and codec require video.")
     result.update(normalize_section(value, media_type))
+    organize = value.get("organize", "")
+    if organize not in ("", "author", "collection", "platform"):
+        raise ValueError("请选择归档方式 / Choose a valid folder layout.")
+    if organize:
+        result["organize"] = organize
     template = value.get("template", "")
     if not isinstance(template, str) or len(template) > 120 or INVALID_NAME.search(template):
         raise ValueError("命名模板不能含路径或非法字符，最多 120 字符 / Use a filename of up to 120 characters without paths.")

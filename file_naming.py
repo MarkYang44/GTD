@@ -26,10 +26,24 @@ def format_stem(template, fields, index, quality, codec):
     fields = dict(fields, index=f"{index:03}", quality=quality or "NA", codec=codec or "NA")
     # Never pass a pattern or source metadata back through a second template engine.
     name = TOKEN.sub(lambda token: fields[token.group(1)], template)
+    return _component(name, 180)
+
+
+def archive_folder(options, fields, collection=""):
+    mode = (options or {}).get("organize")
+    if not mode:
+        return ""
+    if mode == "platform":
+        return fields["platform"]
+    name = collection if mode == "collection" and collection else fields["uploader"]
+    return _component(name, 80)
+
+
+def _component(name, limit):
     name = INVALID_NAME.sub("_", unicodedata.normalize("NFC", name)).strip(" .")
     if _RESERVED.match(name):
         name = "_" + name
-    return name.encode("utf-8")[:180].decode("utf-8", "ignore").rstrip(" .") or "Untitled"
+    return name.encode("utf-8")[:limit].decode("utf-8", "ignore").rstrip(" .") or "Untitled"
 
 
 def render_stem(template, info, platform, index, audio_format=None):

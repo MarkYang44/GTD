@@ -23,6 +23,10 @@ Use the moon / sun slider in the upper-right corner to switch themes. Dark is th
 5. Single items are submitted directly. Playlists, collections, and multipart videos first open a preview panel. You can select up to 100 items at a time.
 6. After submitting, the page scrolls to the task area and the box clears, ready for the next batch. You can keep submitting while earlier batches download: a card is busy only while its own links are being read or sent. Every running batch stays listed, newest first, and the task header counts active and queued tasks across all of them beside the parallel limit. Each task shows a progress bar, speed, estimated time remaining, processing stage, output specifications, and save path (one click selects the whole path).
 
+## File organization
+
+Open the output options and choose **Organize files**. Group by creator, collection or platform. Single links without a collection use the creator. Save this choice in a preset. Use the filename template for the name within the folder, for example `{index} {title} [{quality}]`. GTD adds the extension and numbers collisions.
+
 ## Clips and standalone subtitles
 
 1. Paste an on-demand link. Open **Quality, clips, subtitles and presets** or **Clips, naming and presets** and choose **Download a clip**. Enter seconds, `MM:SS` or `HH:MM:SS` such as `00:05.2` to `00:12.5`. Choose **Inspect link** to see source chapters when available.

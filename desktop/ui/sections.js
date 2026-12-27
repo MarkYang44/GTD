@@ -1,11 +1,20 @@
 // Identical time ranges and SRT language choices in the Web and desktop forms.
 // Options come from the preview's allowlist. Only times and language codes leave this control.
+window.gtdFolders = function (select, tr, value = "") {
+  select.replaceChildren(new Option(tr("不建子文件夹", "No subfolder"), ""),
+    new Option(tr("按作者", "By creator"), "author"),
+    new Option(tr("按合集或频道", "By collection or channel"), "collection"),
+    new Option(tr("按平台", "By platform"), "platform"));
+  select.value = value;
+};
+
 window.GtdSections = function (root, tr, change) {
   root.innerHTML = `
     <div class="output-fields" data-part="languages" hidden>
       <label class="output-label"><span></span><select data-part="language"></select></label>
       <label class="output-label"><span></span><select data-part="secondary"></select></label>
     </div>
+    <label class="output-label archive-choice"><span></span><select data-part="organize"></select></label>
     <label class="check"><input type="checkbox" data-part="clip"><span></span></label>
     <div data-part="range" hidden>
       <div class="output-fields">
@@ -18,6 +27,7 @@ window.GtdSections = function (root, tr, change) {
   const part = key => root.querySelector('[data-part="' + key + '"]');
   const clip = part("clip"), start = part("start"), end = part("end"), chapter = part("chapter");
   const primary = part("language"), secondary = part("secondary");
+  const organize = part("organize");
   const common = ["en", "zh-hans", "zh-hant", "ja", "ko", "es", "fr", "de", "pt", "it"];
   let current = {}, lastKey = "";
 
@@ -64,8 +74,9 @@ window.GtdSections = function (root, tr, change) {
     const key = JSON.stringify([tr("zh", "en"), captions, plan.languages, plan.chapters, plan.duration]);
     if (key === lastKey) return;
     lastKey = key;
+    window.gtdFolders(organize, tr, organize.value);
     for (const [control, label] of [
-      [clip, tr("截取片段", "Download a clip")], [chapter, tr("章节", "Chapter")],
+      [organize, tr("自动归档", "Organize files")], [clip, tr("截取片段", "Download a clip")], [chapter, tr("章节", "Chapter")],
       [start, tr("开始时间", "Start")], [end, tr("结束时间", "End")],
       [primary, tr("字幕语言", "Subtitle language")], [secondary, tr("第二语言", "Second language")],
     ]) control.parentElement.querySelector("span").textContent = label;
@@ -95,13 +106,14 @@ window.GtdSections = function (root, tr, change) {
     fill(options = {}) {
       current = {};
       lastKey = "";
+      window.gtdFolders(organize, tr, options.organize);
       clip.checked = !!options.end;
       start.value = clip.checked ? time(options.start || 0) : "";
       end.value = clip.checked ? time(options.end) : "";
       fillLanguages(options.language, options.secondary);
     },
     read(captions) {
-      const values = {};
+      const values = organize.value ? {organize: organize.value} : {};
       if (clip.checked) Object.assign(values, {start: start.value.trim() || "0", end: end.value.trim()});
       if (captions && primary.value) {
         values.language = primary.value;

@@ -12,7 +12,7 @@ import uuid
 
 from audio_output import MP3, SOURCE
 from download_errors import DownloadErrorInfo, DownloadFailure
-from output_files import prepared_output_dir, claim_final_output_with_version
+from output_files import format_filesize, prepared_output_dir, claim_final_output_with_version
 
 MAX_FILE_BYTES = 2 * 1024**3
 INPUT_TTL = 24 * 3600
@@ -197,6 +197,6 @@ def extract_audio(key, *, store, audio_format, output_dir, cancel_token,
         private.unlink(missing_ok=True)
     return {'title': name, 'filepath': str(final), 'format': ext.upper(),
             'acodec': 'mp3' if audio_format == MP3 else codec, 'source_acodec': codec,
-            'audio_format_used': audio_format, 'filesize': f'{final.stat().st_size / 1024**2:.2f} MB',
+            'audio_format_used': audio_format, 'filesize': format_filesize(final, {}),
             'output_version_actual': version, 'audio_stream_index': stream['index'],
             'local_extraction': True}

@@ -20,7 +20,7 @@ GTD 基于 [yt-dlp](https://github.com/yt-dlp/yt-dlp)、Flask 和 FFmpeg，为 Y
 
 ## 桌面客户端
 
-桌面版本发布后，可从 [GitHub Releases](https://github.com/MarkYang44/GTD/releases) 获取对应平台的安装包。客户端已内置 Python、FFmpeg、ffprobe、Node.js 和 aria2，可在下载、队列、历史、音频提取和设置之间切换。
+可从 [GitHub Releases](https://github.com/MarkYang44/GTD/releases) 获取对应平台的安装包。客户端已内置 Python、FFmpeg、ffprobe、Node.js 和 aria2，支持订阅、批量下载、素材管理和本地视频提取音频。
 
 | 平台 | 安装 |
 | --- | --- |
@@ -36,6 +36,15 @@ GTD 基于 [yt-dlp](https://github.com/yt-dlp/yt-dlp)、Flask 和 FFmpeg，为 Y
 
 桌面端在解析链接、重试或重新下载前，按平台检查登录状态。先在本地检查有效期，再通过 HTTPS 向对应平台发送相关登录 Cookie 确认会话，每批每个平台只查一次。未登录或暂时无法确认时，可以取消，也可以继续尝试下载公开内容。在「设置」或下载前提示框内导入的新文件都要通过验证才会保存。遇到网络超时或平台限流，GTD 会保留原文件。没有文件时选择继续，本次启动期间同平台的新链接不再提示缺失。登录有效也不代表有权访问每条视频。
 
+### 订阅、后台运行与素材库
+
+1. 在「订阅 → 添加订阅」粘贴 YouTube 频道、Shorts 栏目、播放列表或 Bilibili 空间、合集链接。选择预设、目录和检查频率。首次成功检查只记录已有内容，之后默认由你勾选新增条目。可以暂停、立即检查、编辑或取消订阅。
+2. **自动下载** 仅处理开启后的新增条目。GTD 会跳过队列和历史中相同规格的任务。一次新增超过 20 项，或频道列表完全改变、无法判断先后时，留给你确认。已有待选项不会自动下载。每个订阅保存一份独立的预设和路径。
+3. **设置 → 关闭窗口后继续运行** 让下载和订阅检查留在后台。可选系统通知，只显示数量。在 macOS 菜单栏或 Windows 系统托盘中打开或退出 GTD。完全退出后停止检查，下次启动再检查到期订阅。
+4. **素材库** 可搜索文件、作者和目录，按来源、类型、收藏或可用状态筛选，按时间、大小或名称排序。点文件名查看路径，点文件夹图标定位文件。移除记录会保留本地文件及下载历史。仅索引 GTD 的成功输出，首次升级会导入保留的历史。
+
+最多 50 个订阅，检查间隔可选 15 分钟、1 小时、6 小时或 1 天。频道检查最近 50 条投稿，合集上限 500 项。停用太久可能错过较早的更新。订阅会使用本机已导入的对应平台 Cookie，登录或限流问题可在订阅页查看。Instagram 继续支持按链接下载。
+
 ### 队列恢复、片段下载与独立字幕
 
 - **队列恢复**　单个或批量暂停排队中、标准下载中的任务。在排队或已暂停分组内拖动排序，也可以聚焦任务后按 Alt / Option + ↑ 或 ↓。重启后到「队列」点「恢复」或「全部恢复」。GTD 使用原目录和原参数重新下载所选条目，保留已完成的文件。正在执行的 aria2c 极速任务不能暂停。
@@ -49,6 +58,7 @@ GTD 基于 [yt-dlp](https://github.com/yt-dlp/yt-dlp)、Flask 和 FFmpeg，为 Y
 - 画质上限按视频短边计算，横竖屏一致。可选 144p 到 4320p，涵盖 720p、1080p 和 4K。在上限内优先匹配 H.264、HEVC、VP9 或 AV1 源流。缺少优先编码时可改用其他编码，不放大、不转码。已知没有合适画质时会在下载前提示。
 - 预计大小只计算音视频流，封面、字幕、封装和源站变化会影响最终大小。部分合集要到实际下载时才能确定格式。
 - **存为预设…** 可在本机保留最多 24 组格式、字幕、弹幕、速度、目录和命名规则。选择预设后可点 **编辑…** 更新、改名或移除。预设可跟随默认目录，也能指定单独的目录，不会更改全局设置。网页版预设单独保存在当前浏览器。
+- **自动归档** 可按作者、合集或频道、平台在保存目录下建立一层文件夹。没有合集信息时按作者归档。桌面和 Web 可将此选项存入预设。小文件以 B 或 KiB 显示。
 - 命名模板留空沿用原有规则。可试用 `{index} {uploader} - {title} [{quality}]`。支持标题 `{title}`、作者 `{uploader}`、编号 `{id}`、平台 `{platform}`、发布日期 `{date}`、序号 `{index}`、规格 `{quality}` 和编码 `{codec}`。限 120 字符，不填路径。GTD 自动加扩展名、清理非法字符，同名时自动编号保留原文件。实际文件名以下载时的完整元数据为准。
 
 ### 批量预览与故障排查
@@ -171,7 +181,7 @@ python main.py "https://www.youtube.com/watch?v=VIDEO_ID"
 
 # 只列出格式，然后按画质上限、优先编码和命名规则下载
 python main.py --list-formats "https://www.youtube.com/watch?v=VIDEO_ID"
-python main.py --quality 1080p --codec h264 --name-template "{index} {title} [{quality}]" "https://www.youtube.com/watch?v=VIDEO_ID"
+python main.py --quality 1080p --codec h264 --organize author --name-template "{index} {title} [{quality}]" "https://www.youtube.com/watch?v=VIDEO_ID"
 
 # 截取一段视频，或单独保存双语字幕。--list-formats 也会列出章节和语言。
 python main.py --clip 00:05.2 00:12.5 "https://www.youtube.com/watch?v=VIDEO_ID"

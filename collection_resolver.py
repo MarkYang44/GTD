@@ -53,6 +53,7 @@ class CollectionEntry:
     error_code: str | None = None
     carousel_index: int | None = None
     source: dict | None = field(default=None, repr=False, compare=False)
+    collection: str = ""
 
 
 @dataclass(frozen=True)
@@ -77,7 +78,7 @@ class CollectionPreview:
             "is_single": self.is_single,
             "requires_selection": self.requires_selection,
             "truncated": self.truncated,
-            "entries": [{f.name: getattr(entry, f.name) for f in fields(entry) if f.name != "source"}
+            "entries": [{f.name: getattr(entry, f.name) for f in fields(entry) if f.name not in ("source", "collection")}
                         for entry in self.entries],
         }
 
@@ -261,6 +262,7 @@ def _expand_info(info, platform, normalized):
                 title_is_generated=not bool(entry.get("title")),
                 carousel_index=position if is_expanded and platform == INSTAGRAM else None,
                 source=summarize_source(entry, platform) if selectable else None,
+                collection=str(info.get("title") or "")[:180] if is_expanded else "",
             )
         )
 

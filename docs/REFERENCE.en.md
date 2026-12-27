@@ -12,7 +12,7 @@ A multi-platform media downloader designed for downloading and processing media 
 
 Batch-download YouTube, Instagram, and Bilibili videos and audio in multiple formats, and extract audio from local videos.
 
-Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), GTD supports both a **command-line interface** and a **web interface**. It automatically recognizes YouTube, Instagram, and Bilibili links within the same batch, previews playlists, collections, and multipart videos, and downloads videos or audio in **MP3 V0 / source FLAC / original audio / WAV PCM** format. Enter a download directory or choose one with the system folder picker; the default remains the project's `downloads/` folder.
+Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), GTD runs on the [desktop](../README.md#desktop-app), in a **web browser** or from the **command line**. It automatically recognizes YouTube, Instagram, and Bilibili links within the same batch, previews playlists, collections, and multipart videos, and downloads videos or audio in **MP3 V0 / source FLAC / original audio / WAV PCM** format. Enter a download directory or choose one with the system folder picker; the default remains the project's `downloads/` folder.
 
 The web interface also includes a dedicated local video upload page for original audio extraction or MP3 V0 conversion, sharing the existing task queue.
 
@@ -251,6 +251,14 @@ If aria2c is missing or fails, GTD automatically falls back to Standard Mode. Yo
 ---
 
 ## 3. Command-Line Mode
+
+### Automatic folders
+
+Add `--organize author`, `--organize collection` or `--organize platform` to create one subfolder under the output directory. Collection mode falls back to the creator for standalone items. The folder choice is independent of the filename template. GTD appends a number if a file already exists. Leave the flag out for a flat directory.
+
+```bash
+python main.py --organize author --name-template "{title} [{id}]" "https://www.youtube.com/watch?v=VIDEO_ID"
+```
 
 Run `--list-formats URL` to see known chapter boundaries and available subtitle languages.
 

@@ -6,6 +6,7 @@
   <meta name="description" content="GTD Desktop — Generalized Transmedia Downloader">
   <link rel="icon" href="./brand.png">
   <link rel="stylesheet" href="./styles.css">
+  <script src="./bytes.js"></script>
   <script src="./sections.js"></script>
   <script type="module" src="./app.js"></script>
   <title>GTD Desktop</title>
@@ -51,6 +52,9 @@
       <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="m3.5 3.5 17 17"/><path d="M10.6 5.6a9.7 9.7 0 0 1 1.4-.1c5 0 8.5 4.5 9.5 6.5a14.2 14.2 0 0 1-2.6 3.4"/><path d="M6.4 6.9C4.4 8.3 3 10.3 2.5 12c1 2 4.5 6.5 9.5 6.5a9.4 9.4 0 0 0 4.4-1.1"/><path d="M9.9 10a3 3 0 0 0 4.2 4.2"/></symbol>
       <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3.5 5.5 13.5H12l-1 7 7.5-10H12z"/></symbol>
       <symbol id="i-captions" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M10.5 10.2a2.2 2.2 0 1 0 0 3.6M17 10.2a2.2 2.2 0 1 0 0 3.6"/></symbol>
+      <symbol id="i-feed" viewBox="0 0 24 24"><circle cx="5" cy="19" r="1.5"/><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/></symbol>
+      <symbol id="i-library" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="7" rx="2"/><rect x="14" y="4" width="7" height="7" rx="2"/><rect x="3" y="15" width="7" height="5" rx="1.5"/><rect x="14" y="15" width="7" height="5" rx="1.5"/></symbol>
+      <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.75 5.7 6.3.9-4.55 4.46 1.1 6.23L12 17.3l-5.6 2.99 1.1-6.23L2.95 9.6l6.3-.9Z"/></symbol>
     </defs>
   </svg>
 
@@ -73,6 +77,8 @@
         <button type="button" data-scope="cancelled" id="nav-cancelled" hidden><svg class="icon nav-icon" aria-hidden="true"><use href="#i-slash"/></svg><span class="nav-label" data-copy="scope_cancelled">Cancelled</span><span class="nav-count" id="count-cancelled" hidden></span></button>
         <div class="nav-separator" role="presentation"></div>
         <button type="button" data-view="batches" data-keys="6"><svg class="icon nav-icon" aria-hidden="true"><use href="#i-layers"/></svg><span class="nav-label" data-copy="batches">Batches</span><span class="nav-count quiet" id="count-batches" hidden></span></button>
+        <button type="button" data-view="subscriptions" data-keys="7" data-label="subscriptions"><svg class="icon nav-icon" aria-hidden="true"><use href="#i-feed"/></svg><span class="nav-label" data-copy="subscriptions"></span><span class="nav-count" id="count-feeds" hidden></span></button>
+        <button type="button" data-view="library" data-keys="8" data-label="library"><svg class="icon nav-icon" aria-hidden="true"><use href="#i-library"/></svg><span class="nav-label" data-copy="library"></span></button>
       </nav>
       <div class="sidebar-foot">
         <button type="button" class="nav-button" data-label="settings" data-view="settings" data-keys=","><svg class="icon nav-icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="nav-label" data-copy="settings">Settings</span></button>
@@ -95,7 +101,10 @@
       <section id="view-downloads" class="view" aria-labelledby="downloads-title">
         <header class="view-header">
           <div class="view-titles">
-            <h1 id="downloads-title" tabindex="-1">All downloads</h1>
+            <div class="scope-line">
+              <h1 id="downloads-title" tabindex="-1">All downloads</h1>
+              <button type="button" class="icon-button" id="scope-picker" data-label="scopePicker" aria-haspopup="menu"><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
+            </div>
             <p class="view-summary" id="downloads-summary" aria-live="polite"></p>
           </div>
           <label class="search-field header-search">
@@ -178,6 +187,46 @@
         <div class="selection-bar" id="batches-selection" hidden></div>
       </section>
 
+      <section id="view-subscriptions" class="view" hidden aria-labelledby="subscriptions-title">
+        <header class="view-header">
+          <div class="view-titles">
+            <h1 id="subscriptions-title" tabindex="-1" data-copy="subscriptions"></h1>
+            <p class="view-summary" id="subscriptions-summary" aria-live="polite"></p>
+          </div>
+          <button type="button" id="add-feed" class="button primary"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span data-copy="addFeed"></span></button>
+        </header>
+        <div class="view-body">
+          <div class="callout" id="subscriptions-notice" role="status" hidden></div>
+          <div id="feed-list" class="catalog"></div>
+          <p class="catalog-hint" id="feed-hint"></p>
+        </div>
+      </section>
+
+      <section id="view-library" class="view" hidden aria-labelledby="library-title">
+        <header class="view-header">
+          <div class="view-titles">
+            <h1 id="library-title" tabindex="-1" data-copy="library"></h1>
+            <p class="view-summary" id="library-summary" aria-live="polite"></p>
+          </div>
+          <label class="search-field header-search">
+            <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+            <input id="library-search" type="search" spellcheck="false" data-placeholder="search" data-label="searchLibrary">
+            <kbd class="search-keys" id="library-search-keys" aria-hidden="true"></kbd>
+          </label>
+        </header>
+        <div class="view-body">
+          <div class="callout" id="library-notice" role="status" hidden></div>
+          <div id="library-tools">
+            <select id="library-kind" data-label="downloadMode"></select>
+            <select id="library-platform" data-label="filterPlatform"></select>
+            <select id="library-state" data-label="filterState"></select>
+            <select id="library-sort" data-label="sortLibrary"></select>
+            <button type="button" id="library-refresh" class="icon-button" data-label="rescan"><svg class="icon" aria-hidden="true"><use href="#i-retry"/></svg></button>
+          </div>
+          <div id="media-list" class="catalog"></div>
+        </div>
+      </section>
+
       <section id="view-settings" class="view" hidden aria-labelledby="settings-title">
         <header class="view-header">
           <div class="view-titles"><h1 id="settings-title" tabindex="-1" data-copy="settings">Settings</h1></div>
@@ -202,6 +251,14 @@
                   <label><input type="radio" name="theme" value="dark"><span><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg><span data-copy="dark">Dark</span></span></label>
                 </div>
               </div>
+              <label class="setting-row switch-row">
+                <span class="setting-copy"><span class="setting-label" data-copy="background"></span><span class="setting-hint" id="background-hint"></span></span>
+                <input id="background" type="checkbox" role="switch" data-label="background" aria-describedby="background-hint">
+              </label>
+              <label class="setting-row switch-row" id="alerts-row" hidden>
+                <span class="setting-copy"><span class="setting-label" data-copy="notifications"></span><span class="setting-hint" id="alerts-hint" data-copy="notificationsHint"></span></span>
+                <input id="notifications" type="checkbox" role="switch" data-label="notifications" aria-describedby="alerts-hint">
+              </label>
             </section>
 
             <section class="panel settings-group" aria-labelledby="settings-downloads">
@@ -266,6 +323,49 @@
       </section>
     </main>
   </div>
+
+  <dialog id="feed-dialog" aria-labelledby="feed-heading">
+    <form id="feed-form" class="catalog-form">
+      <div class="dialog-top"><h2 id="feed-heading"></h2>
+        <button type="button" id="feed-close" class="icon-button" data-label="close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="output-body">
+        <div class="output-group">
+          <label for="feed-url" data-copy="feedUrl"></label>
+          <input type="text" id="feed-url" required maxlength="2048" spellcheck="false" autocomplete="off" placeholder="https://www.youtube.com/@…">
+          <p class="dialog-meta" data-copy="feedSources"></p>
+          <div class="output-fields">
+            <label><span data-copy="feedFrequency"></span><select id="feed-interval"></select></label>
+            <label><span data-copy="presets"></span><select id="feed-profile"></select></label>
+          </div>
+          <p class="dialog-meta" id="feed-profile-details"></p>
+          <label for="feed-folder" data-copy="savedTo"></label>
+          <div class="field-row">
+            <input id="feed-folder" class="path-input" type="text" required spellcheck="false" autocomplete="off">
+            <button type="button" class="button secondary" id="feed-browse" data-copy="chooseFolder"></button>
+          </div>
+          <label for="feed-organize" data-copy="organize"></label>
+          <select id="feed-organize"></select>
+          <label class="check"><input type="checkbox" id="feed-auto"><span data-copy="feedAuto"></span></label>
+          <p id="feed-policy" class="dialog-meta"></p>
+          <div class="callout" id="feed-notice" role="alert" hidden></div>
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="feed-cancel" class="button secondary" data-copy="cancel"></button>
+        <button type="submit" id="feed-save" class="button primary"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="remove-dialog" aria-labelledby="remove-title" aria-describedby="remove-help">
+    <div class="dialog-top"><h2 id="remove-title"></h2></div>
+    <p id="remove-help" class="dialog-meta"></p>
+    <div class="dialog-actions">
+      <button type="button" id="keep-item" class="button secondary" autofocus data-copy="cancel"></button>
+      <button type="button" id="remove-item" class="button primary" data-copy="remove"></button>
+    </div>
+  </dialog>
 
   <dialog id="cookie-check" aria-labelledby="cookie-check-title"></dialog>
   <dialog id="output-dialog" aria-labelledby="output-title">

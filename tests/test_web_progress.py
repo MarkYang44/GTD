@@ -98,7 +98,7 @@ class WebConfigurationTests(unittest.TestCase):
         )
         self.assertEqual(
             script_urls,
-            ["/static/js/motion.js", "/static/js/task_api.js", "/shared/sections.js",
+            ["/static/js/motion.js", "/static/js/task_api.js", "/shared/bytes.js", "/shared/sections.js",
              "/static/js/output.js", "/static/js/index.js"],
         )
 

@@ -106,7 +106,7 @@ def _preview_seeds(body, previews):
         selected = select_preview_entries(preview, entry_ids)
     except ValueError as error:
         raise _invalid(str(error)) from error
-    return [TaskSeed(entry.platform, str(entry.url), entry.title, entry.position, entry.carousel_index)
+    return [TaskSeed(entry.platform, str(entry.url), entry.title, entry.position, entry.carousel_index, entry.collection)
             for entry in selected]
 
 

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod backend;
+mod background;
 
 use backend::{media_tool, Backend, Connection};
 use serde_json::{json, Value};
@@ -23,6 +24,7 @@ fn renderer_ready(ready: State<'_, Arc<AtomicBool>>) {
 
 #[tauri::command]
 async fn api(
+    app: AppHandle,
     state: State<'_, Service>,
     path: String,
     body: Option<Value>,
@@ -33,7 +35,17 @@ async fn api(
             .map_err(|_| "GTD backend state is unavailable.")?;
         service.as_ref().map_err(Clone::clone)?.connection.clone()
     };
-    connection.api(&path, body).await
+    let configure = path == "/api/desktop/settings"
+        && body.as_ref().is_none_or(|v| {
+            ["language", "background", "notifications"]
+                .iter()
+                .any(|k| v.get(*k).is_some())
+        });
+    let mut result = connection.api(&path, body).await?;
+    if configure && background::configure(&app, connection, &result).is_err() {
+        result["tray_error"] = json!(true);
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -111,7 +123,12 @@ fn stop_backend(app: &AppHandle) {
     }
 }
 
-async fn smoke_test(connection: Connection, runtime: &Path, root: &Path) -> Result<(), String> {
+async fn smoke_test(
+    app: &AppHandle,
+    connection: Connection,
+    runtime: &Path,
+    root: &Path,
+) -> Result<(), String> {
     let capabilities = connection.api("/api/capabilities", None).await?;
     if capabilities["default_download_dir"].as_str().is_none() {
         return Err("Backend did not report a download folder.".into());
@@ -165,6 +182,20 @@ async fn smoke_test(connection: Connection, runtime: &Path, root: &Path) -> Resu
     if prefs["presets"][0]["output_options"] != profile {
         return Err("Desktop presets did not survive a settings round trip.".into());
     }
+    if connection.api("/api/desktop/subscriptions", None).await?["items"] != json!([]) {
+        return Err("Expected an empty test subscription profile.".into());
+    }
+    let enabled = connection
+        .api("/api/desktop/settings", Some(json!({"background":true})))
+        .await?;
+    background::configure(app, connection.clone(), &enabled).map_err(|e| e.to_string())?;
+    if app.tray_by_id(background::ID).is_none() {
+        return Err("Background menu was not registered.".into());
+    }
+    app.get_webview_window("main")
+        .ok_or("No test window")?
+        .close()
+        .map_err(|e| e.to_string())?;
     // Exercise the packaged preflight without network access or the user's sessions.
     let expired = root.join("过期 cookies.txt");
     std::fs::write(
@@ -253,6 +284,23 @@ async fn smoke_test(connection: Connection, runtime: &Path, root: &Path) -> Resu
                     .as_str()
                     .is_some_and(|path| Path::new(path).is_file())
             {
+                let library = connection.api("/api/desktop/library", None).await?;
+                let item = &library["items"][0];
+                if !item["bytes"].as_u64().is_some_and(|n| n > 0)
+                    || item["path"] != task["result"]["filepath"]
+                    || connection.api("/api/desktop/activity", None).await?["completed"] != 1
+                    || app.get_webview_window("main").is_none()
+                {
+                    return Err("Background extraction did not reach the media library.".into());
+                }
+                let disabled = connection
+                    .api("/api/desktop/settings", Some(json!({"background":false})))
+                    .await?;
+                background::configure(app, connection.clone(), &disabled)
+                    .map_err(|e| e.to_string())?;
+                if app.tray_by_id(background::ID).is_some() {
+                    return Err("Background menu was not removed.".into());
+                }
                 return Ok(());
             }
             return Err(format!("Extraction smoke test failed: {}", task["error"]));
@@ -267,15 +315,28 @@ fn main() {
     let mut builder = tauri::Builder::default();
     if !smoke {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            background::show(app)
         }));
     }
 
     builder
+        .manage(background::Monitor::default())
+        .plugin(tauri_plugin_notification::init())
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "gtd-show" => background::show(app),
+            "gtd-quit" => app.exit(0),
+            _ => {}
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main"
+                    && window.app_handle().tray_by_id(background::ID).is_some()
+                    && window.hide().is_ok()
+                {
+                    api.prevent_close();
+                }
+            }
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
@@ -333,7 +394,9 @@ fn main() {
                             })
                             .await;
                             match loaded {
-                                Ok(()) => smoke_test(connection, &runtime, folder.path()).await,
+                                Ok(()) => {
+                                    smoke_test(&app, connection, &runtime, folder.path()).await
+                                }
                                 Err(_) => {
                                     Err("The GTD window could not initialize the renderer.".into())
                                 }
@@ -360,6 +423,10 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("could not initialize GTD")
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Reopen { .. } = event {
+                background::show(app);
+            }
             if let RunEvent::Exit = event {
                 stop_backend(app);
             }

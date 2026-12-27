@@ -37,7 +37,7 @@ case "$(uname -s)/$(uname -m)" in
   Darwin/arm64)
     jobs=${GTD_BUILD_JOBS:-$(sysctl -n hw.ncpu)}
     suffix=
-    ffmpeg_tls=--enable-securetransport
+    ffmpeg_flags=(--enable-securetransport --install-name-dir=@loader_path)
     aria_tls=--with-appletls
     aria_static=no
     export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-13.5}
@@ -46,7 +46,7 @@ case "$(uname -s)/$(uname -m)" in
   MINGW*/x86_64|UCRT*/x86_64)
     jobs=${GTD_BUILD_JOBS:-$(nproc)}
     suffix=.exe
-    ffmpeg_tls=--enable-schannel
+    ffmpeg_flags=(--enable-schannel --extra-ldflags=-static-libgcc)
     aria_tls=--with-wintls
     aria_static=yes
     tool_ldflags='-static -static-libgcc -static-libstdc++'
@@ -87,14 +87,21 @@ fi
 
 (
   cd "$work/$ffmpeg"
-  ./configure --enable-small --disable-debug --disable-autodetect --disable-shared --enable-static \
+  # Share the codec libraries between ffmpeg and ffprobe, beside the executables.
+  ./configure --enable-small --disable-debug --disable-autodetect --enable-shared --disable-static \
     --disable-doc --disable-ffplay --disable-devices --enable-indev=lavfi \
     --enable-libmp3lame --enable-zlib \
-    "$ffmpeg_tls" --extra-cflags="-I$prefix/include" \
-    --extra-ldflags="-L$prefix/lib $tool_ldflags"
+    "${ffmpeg_flags[@]}" --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib"
   make -j"$jobs" ffmpeg"$suffix" ffprobe"$suffix"
-  strip ffmpeg"$suffix" ffprobe"$suffix"
-  cp ffmpeg"$suffix" ffprobe"$suffix" "$output/bin/"
+  if [[ $suffix == .exe ]]; then
+    binaries=(ffmpeg.exe ffprobe.exe libav*/*-[0-9]*.dll libsw*/*-[0-9]*.dll)
+    strip --strip-unneeded "${binaries[@]}"
+  else
+    binaries=(ffmpeg ffprobe libav*/*.[0-9]*.dylib libsw*/*.[0-9]*.dylib)
+    strip -x "${binaries[@]}"
+    for file in "${binaries[@]}"; do codesign --force --sign - "$file"; done
+  fi
+  cp "${binaries[@]}" "$output/bin/"
   cp COPYING.LGPLv2.1 "$output/licenses/FFmpeg-LGPLv2.1.txt"
   cp LICENSE.md "$output/licenses/FFmpeg.txt"
 )

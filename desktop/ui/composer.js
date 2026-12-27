@@ -27,6 +27,7 @@ const options = {
   turbo: saved.turbo === true,
   quality: limits.includes(saved.quality) ? saved.quality : "",
   codec: Object.hasOwn(codecs, saved.codec) ? saved.codec : "",
+  organize: ["platform", "author", "collection"].includes(saved.organize) ? saved.organize : "",
   template: typeof saved.template === "string" ? saved.template : "",
 };
 let inspection = null;
@@ -79,6 +80,7 @@ function collectOptions() {
   }
   if (options.media === "video" && options.quality) output.quality = options.quality;
   if (options.media === "video" && options.codec) output.codec = options.codec;
+  if (options.organize) output.organize = options.organize;
   if (options.template) output.template = options.template;
   if (Object.keys(output).length) request.output_options = output;
   return request;
@@ -102,6 +104,7 @@ function editOutput() {
       options.audioFormat = data.audio_format;
     }
     options.template = profile.template || "";
+    options.organize = profile.organize || "";
     clip = profile.end ? { start: profile.start, end: profile.end } : null;
     if (!clip && options.media !== "subtitle") options.turbo = data.speed_mode === "turbo";
     save("composer", options);

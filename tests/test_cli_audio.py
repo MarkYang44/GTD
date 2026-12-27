@@ -18,15 +18,15 @@ class CliAudioModeTests(unittest.TestCase):
         entry = CollectionEntry("1", "Sample", "youtube", link, 1, None, True, None)
         preview = CollectionPreview("preview", "Sample", "youtube", (entry,), True)
         with tempfile.TemporaryDirectory() as directory, \
-             patch.object(sys, "argv", ["main.py", "--quality", "4K", "--codec", "H264",
+             patch.object(sys, "argv", ["main.py", "--quality", "4K", "--codec", "H264", "--organize", "author",
                                         "--name-template", "Vlog {title}", "--output-dir", directory, link]), \
              patch("main.resolve_collection", return_value=preview), \
              patch("main.download_tasks", return_value=[]) as download, \
              patch("main.print_summary"), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli_main.main(), 0)
         self.assertEqual(download.call_args.kwargs["output_options"],
-                         {"quality": "2160p", "codec": "h264", "template": "Vlog {title}"})
-        for args in (["--quality"], ["--quality", "720p", "--quality", "1080p"],
+                         {"quality": "2160p", "codec": "h264", "template": "Vlog {title}", "organize": "author"})
+        for args in (["--organize"], ["--quality"], ["--quality", "720p", "--quality", "1080p"],
                      ["--codec", "--name-template", "{title}"]):
             with self.assertRaises(ValueError):
                 cli_main.split_output_flags(args)

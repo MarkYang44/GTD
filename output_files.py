@@ -5,9 +5,12 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import stat
 import uuid
 from pathlib import Path
 from typing import Any, Callable
+
+from download_progress import format_size_bytes
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -182,13 +185,23 @@ def claim_final_output_with_version(
     *,
     os_module: Any = os,
     validate_version: Callable[[int], None] = validate_output_version,
+    folder: str = "",
 ) -> tuple[Path, int]:
-    """Atomically claim a no-overwrite final path in the same directory."""
+    """Atomically claim a new file, optionally in one direct child of the output root."""
     validate_version(output_version)
+    directory = filepath.parent
+    if folder:
+        child = filepath.with_name(folder)
+        if folder in (".", "..") or child.is_symlink() or child.resolve() != directory.resolve() / folder:
+            raise ValueError("归档路径无效 / Invalid archive folder.")
+        child.mkdir(exist_ok=True)
+        directory = child
     version = output_version
     while True:
         suffix = "" if version == 1 else f" ({version})"
         target = filepath.with_name(f"{final_stem}{suffix}{filepath.suffix}")
+        if folder:
+            target = directory / target.name
         try:
             os_module.link(filepath, target)
         except FileExistsError:
@@ -291,8 +304,11 @@ def resolve_output_path(
 
 def format_filesize(filepath: Path, info: dict) -> str:
     """Prefer the final on-disk file size over extractor metadata."""
-    if filepath.is_file():
-        size = filepath.stat().st_size
-    else:
-        size = info.get("filesize_approx") or info.get("filesize")
-    return f"{size / (1024 * 1024):.2f} MB" if size else "未知（请查看文件）"
+    try:
+        entry = filepath.stat()
+    except (OSError, ValueError):
+        entry = None
+    if entry and stat.S_ISREG(entry.st_mode):
+        return format_size_bytes(entry.st_size) or "0 B"
+    size = info.get("filesize") or info.get("filesize_approx")
+    return format_size_bytes(size) or "未知（请查看文件）"

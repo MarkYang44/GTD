@@ -66,6 +66,8 @@ def stage_node(system: str, runtime: Path) -> None:
             with bundle.extractfile(f"{directory}/LICENSE") as license_file:
                 license_path.write_bytes(license_file.read())
         binary.chmod(0o755)
+        subprocess.run(["strip", "-x", binary], check=True)
+        subprocess.run(["codesign", "--force", "--sign", "-", binary], check=True)
 
 
 def stage_system_media(runtime: Path) -> None:
@@ -110,7 +112,12 @@ def stage_python(runtime: Path) -> None:
         str(ROOT / "desktop_backend.py"),
     ]
     subprocess.run(command, check=True, env=env, cwd=ROOT)
-    shutil.copytree(BUILD / "python-dist" / "gtd-backend", runtime / "backend", symlinks=True)
+    source = BUILD / "python-dist" / "gtd-backend"
+    # Tauri materializes framework symlinks as duplicate 7 MiB binaries.
+    # PyInstaller loads the top-level Python link. Copy its target just once.
+    python = source / "_internal" / "Python"
+    ignore = shutil.ignore_patterns("Python.framework") if python.is_symlink() else None
+    shutil.copytree(source, runtime / "backend", ignore=ignore)
 
 
 def stage_python_licenses(directory: Path) -> None:
@@ -141,6 +148,7 @@ def stage_rust_licenses(system: str, directory: Path) -> None:
                TARGETS[system], "--manifest-path", str(manifest)]
     packages = json.loads(subprocess.check_output(command, text=True, encoding="utf-8"))["packages"]
     summaries = []
+    notices = {}
     for package in sorted(packages, key=lambda item: (item["name"], item["version"])):
         if package["source"] is None:
             continue
@@ -151,10 +159,14 @@ def stage_rust_licenses(system: str, directory: Path) -> None:
             ("license", "licence", "copying", "notice", "copyright"))]
         if package["license_file"]:
             entries.append(crate / package["license_file"])
-        for entry in entries:
-            target = directory / "rust" / f"{name}-{version}" / entry.name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(entry, target)
+        for entry in sorted(set(entries)):
+            content = entry.read_bytes()
+            if content not in notices:
+                target = Path("rust") / f"{name}-{version}" / entry.name
+                (directory / target).parent.mkdir(parents=True, exist_ok=True)
+                (directory / target).write_bytes(content)
+                notices[content] = target.as_posix()
+            summaries.append(f"  {entry.name}: {notices[content]}")
     (directory / "Rust-crates.txt").write_text("\n".join(summaries) + "\n", encoding="utf-8")
 
 
@@ -212,6 +224,11 @@ def main() -> None:
             if not binary.is_file():
                 parser.error(f"Run desktop/scripts/build_media.sh first (missing {binary.name})")
             shutil.copy2(binary, candidate / "bin" / binary.name)
+        libraries = sorted((media / "bin").glob("*.dll" if suffix else "*.dylib"))
+        if not libraries:
+            raise FileNotFoundError("Rebuild the FFmpeg shared libraries with build_media.sh")
+        for library in libraries:
+            shutil.copy2(library, candidate / "bin" / library.name)
         shutil.copytree(media / "licenses", candidate / "licenses", dirs_exist_ok=True)
         stage_node(system, candidate)
     stage_python(candidate)

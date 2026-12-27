@@ -791,7 +791,16 @@ class DownloadOutputTemplateTests(unittest.TestCase):
 
         self.assertEqual(resolved, expected)
         self.assertEqual(output_files.audio_output_version(Path("Clip [MP3] (3).mp3"), 1), 3)
-        self.assertEqual(formatted, "0.00 MB")
+        self.assertEqual(formatted, "5 B")
+
+    def test_filesize_uses_the_smallest_readable_unit_and_actual_empty_files(self):
+        with tempfile.TemporaryDirectory() as root:
+            file = Path(root) / "tiny.srt"
+            self.assertEqual(output_files.format_filesize(file, {"filesize": 2**30}), "1.00 GiB")
+            for size, label in ((0, "0 B"), (12, "12 B"), (1207, "1.18 KiB"), (2**20, "1.00 MiB")):
+                with file.open("wb") as handle:
+                    handle.truncate(size)
+                self.assertEqual(output_files.format_filesize(file, {"filesize": 999}), label)
 
     def test_real_attempt_uses_private_unique_working_filename(self):
         workspace = Path("/tmp/output/.attempts/0123456789abcdef0123456789abcdef")
@@ -1241,7 +1250,7 @@ class DownloadFinalizationOrchestrationTests(unittest.TestCase):
                 "platform": "YouTube",
                 "title": "Song",
                 "filepath": str(Path(normal["filepath"]).with_name(normal_name)),
-                "filesize": "0.00 MB",
+                "filesize": "6 B",
                 "media_type": media_type,
                 "speed_mode_requested": downloader.TURBO,
                 "speed_mode_used": downloader.STANDARD,
@@ -1255,6 +1264,7 @@ class DownloadFinalizationOrchestrationTests(unittest.TestCase):
             }
             bilibili_expected = {
                 **normal_expected,
+                "filesize": "8 B",
                 "platform": "Bilibili",
                 "filepath": str(Path(bilibili["filepath"]).with_name(bilibili_name)),
                 "speed_mode_used": downloader.TURBO,
@@ -1290,7 +1300,7 @@ class DownloadFinalizationOrchestrationTests(unittest.TestCase):
                 Path(bilibili["filepath"]).name.replace(" [BV1TEST]", ""),
             )
             for key in set(normal) - {
-                "platform", "filepath", "speed_mode_used", "cdn_host", "http_chunk_size",
+                "platform", "filepath", "filesize", "speed_mode_used", "cdn_host", "http_chunk_size",
             }:
                 with self.subTest(media_type=media_type, key=key):
                     self.assertEqual(normal[key], bilibili[key])

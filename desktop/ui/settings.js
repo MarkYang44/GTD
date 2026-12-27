@@ -156,7 +156,7 @@ function renderShortcuts() {
     ["scPaste", [shortcutLabel("V")]],
     ["scFile", [shortcutLabel("O")]],
     ["scSearch", [shortcutLabel("F")]],
-    ["scViews", [`${shortcutLabel("1")} – ${shortcutLabel("6")}`]],
+    ["scViews", [`${shortcutLabel("1")} – ${shortcutLabel("8")}`]],
     ["scSettings", [shortcutLabel(",")]],
     ["scSubmit", [enter]],
     ["scNewline", [isMac ? "⇧↩" : "Shift+Enter"]],
@@ -188,6 +188,12 @@ export function renderSettings(s, force = false) {
     // Keep the pending choice visible while it saves; resync once the response lands.
     if (!busy) input.checked = input.value === (input.name === "language" ? s.language : settings?.theme || "system");
   }
+  for (const key of ["background", "notifications"]) {
+    $(key).disabled = !ready;
+    if (!busy) $(key).checked = Boolean(settings?.[key]);
+  }
+  $("alerts-row").hidden = !settings?.background || !!settings.tray_error;
+  setText($("background-hint"), t(settings?.tray_error ? "trayError" : isMac ? "backgroundMac" : "backgroundHint"));
   const folder = settings ? settings.download_dir || settings.default_download_dir || "" : "";
   const input = $("default-folder");
   if (document.activeElement !== input || !ready) input.value = folder;
@@ -204,6 +210,9 @@ export function renderSettings(s, force = false) {
 }
 
 export function initSettings() {
+  for (const key of ["background", "notifications"]) {
+    $(key).onchange = () => change(() => saveSettings({ [key]: $(key).checked }));
+  }
   for (const input of select('input[name="language"]')) {
     input.addEventListener("change", () => change(() => saveSettings({ language: input.value })));
   }

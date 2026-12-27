@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests/browser")]
 from scripts.design_tokens import sync
 from test_desktop_workspace import (
-    BRIDGE, BULK_BRIDGE, MIXED_PREVIEW, RECOVERY_BRIDGE, RICH_BRIDGE, SUPPORT_BRIDGE, DesktopWorkspaceTest,
+    BRIDGE, BULK_BRIDGE, CATALOG_BRIDGE, MIXED_PREVIEW, RECOVERY_BRIDGE, RICH_BRIDGE, SUPPORT_BRIDGE, DesktopWorkspaceTest,
 )
 
 SIZES = {"desktop": (1440, 900), "tablet": (768, 1024), "mobile": (390, 844)}
@@ -43,20 +43,51 @@ def serve(route, client):
         route.fulfill(status=response.status_code, content_type=response.content_type, body=response.get_data())
 
 
+FEEDS = ("subscriptions", "subscribe", "feedempty", "review")
+LIBRARY = ("library", "libraryempty", "media")
+
+
 def desktop_scene(page, scene):
     page.goto("https://gtd.test/")
     page.locator("#status-dot[data-connection=ready]").wait_for()
+    if scene in FEEDS + LIBRARY:
+        view = "subscriptions" if scene in FEEDS else "library"
+        if scene.endswith("empty"):
+            page.evaluate("window.emptyCatalog = true")
+        page.click(f'.sidebar [data-view="{view}"]')
+        if scene.endswith("empty"):
+            page.wait_for_selector(".catalog .empty-state")
+            return
+        page.wait_for_selector(".catalog-row")
+        if scene == "subscribe":
+            page.click("#add-feed")
+            page.fill("#feed-url", "https://www.youtube.com/@CoastalStudio")
+            page.check("#feed-auto")
+        elif scene == "review":
+            page.click(".feed-review summary")
+            page.locator(".feed-choices input").first.check()
+        elif scene == "media":
+            page.fill("#library-search", "Morning tide")
+            page.locator("#media-list .catalog-copy").first.click()
+        return
+    if scene == "background":
+        page.click('.sidebar [data-view="settings"]')
+        page.check("#background")
+        page.check("#notifications")
+        return
     if scene == "empty":
         page.locator(".hero-empty").wait_for()
         return
-    if scene in ("clip", "subtitles"):
+    if scene in ("clip", "subtitles", "organize"):
         page.fill("#composer-links", "https://youtube.test/walk")
         if scene == "subtitles":
             page.click('#composer-media label:has([value="subtitle"])')
         page.click("#composer-output")
         page.click("#output-inspect")
         page.wait_for_selector('[data-part="chapter"] option[value="1"]', state="attached")
-        if scene == "clip":
+        if scene == "organize":
+            page.select_option('[data-part="organize"]', "collection")
+        elif scene == "clip":
             page.check('[data-part="clip"]')
             page.select_option('[data-part="chapter"]', "1")
         else:
@@ -88,7 +119,7 @@ def desktop_scene(page, scene):
             page.wait_for_selector("#output-default")
             page.fill("#output-template", "{title}/invalid")
             page.wait_for_selector("#output-error")
-        page.locator(".output-body").evaluate("el => el.scrollTop = " + ("el.scrollHeight" if scene == "naming" else "0"))
+        page.locator("#output-dialog .output-body").evaluate("el => el.scrollTop = " + ("el.scrollHeight" if scene == "naming" else "0"))
         return
     if scene == "mixed":
         page.evaluate("value => {window.previewResult = value}", MIXED_PREVIEW)
@@ -102,7 +133,7 @@ def desktop_scene(page, scene):
             page.locator("#settings-about").evaluate("el => el.scrollIntoView({block:'center'})")
             return
         if scene == "offline":
-            page.evaluate("""window.releases = {app:{current:'0.4.0',status:'limited'},
+            page.evaluate("""window.releases = {app:{current:'0.5.0',status:'limited'},
                 engine:{current:'2026.12.12',status:'offline'}}""")
         page.locator("#check-updates").click()
         page.locator("#support-body .callout").first.wait_for()
@@ -199,6 +230,7 @@ def render(browser, client, output, size, theme, lang, scene, path):
                 page.click("#videoOpenOutput")
                 fields = page.locator("#videoSections")
                 if scene == "webclip":
+                    fields.locator('[data-part="organize"]').select_option("author")
                     fields.locator('[data-part="clip"]').check()
                     fields.locator('[data-part="start"]').fill("00:12.5")
                     fields.locator('[data-part="end"]').fill("01:12.75")
@@ -228,6 +260,8 @@ def render(browser, client, output, size, theme, lang, scene, path):
         else:
             bridge = BRIDGE if scene in ("empty", "file", "collection", "cookies", "recheck", "mixed", "about", "updates",
                                          "offline", "formats", "preset", "naming", "clip", "subtitles") else RICH_BRIDGE
+            if scene in FEEDS + LIBRARY + ("background", "organize"):
+                bridge = CATALOG_BRIDGE
             if scene == "recovery":
                 bridge = RECOVERY_BRIDGE
             if scene in ("updates", "offline", "diagnostics"):
@@ -299,7 +333,7 @@ def main():
     scenes = dict.fromkeys(["cookies", "recheck", "replacement", "bulk", "empty", "downloads", "folders",
                             "details", "selection", "file", "batches", "settings", "collection", "mixed",
                             "diagnostics", "updates", "offline", "about", "formats", "preset", "naming",
-                            "clip", "subtitles", "recovery"])
+                            "clip", "subtitles", "recovery", *FEEDS, *LIBRARY, "background", "organize"])
     scenes.update(web="/", extract="/extract-audio", webmixed="/", webvideo="/", webaudio="/",
                   webclip="/", websrt="/", webrecovery="/", guide="/guide")
     for i, path in enumerate(args.web_path):

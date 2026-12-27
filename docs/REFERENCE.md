@@ -12,7 +12,7 @@ A multi-platform media downloader designed for downloading and processing media 
 
 YouTube + Instagram + Bilibili 视频与多格式音频批量下载工具，同时支持从本地视频提取音频。
 
-这是一个基于 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 的程序，支持**命令行**和**网页**两种使用方式。它可以在同一批任务中自动识别 YouTube、Instagram 和 Bilibili 链接，预览播放列表、合集与分 P，既能下载视频，也能按用户选择输出 **MP3 V0 / 源 FLAC / 原始音频 / WAV PCM**。下载位置可手动输入或通过系统界面选择；不配置时仍保存到项目内的 `downloads/` 文件夹。
+这是一个基于 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 的程序，可通过[桌面客户端](../README.zh-CN.md#桌面客户端)、**命令行**和**网页**使用。它可以在同一批任务中自动识别 YouTube、Instagram 和 Bilibili 链接，预览播放列表、合集与分 P，既能下载视频，也能按用户选择输出 **MP3 V0 / 源 FLAC / 原始音频 / WAV PCM**。下载位置可手动输入或通过系统界面选择；不配置时仍保存到项目内的 `downloads/` 文件夹。
 
 网页另提供独立的本地视频音频提取页，可上传视频并输出原始音轨或 MP3 V0，复用现有任务队列。
 
@@ -249,6 +249,14 @@ Scoop shims。Web 服务安装后需要重启，页面才会重新读取能力�
 ---
 
 ## 三、命令行模式
+
+### 自动归档
+
+通过 `--organize author`、`--organize collection` 或 `--organize platform` 按作者、合集或平台在输出目录下创建一层子目录。没有合集信息时使用作者。此选项与命名模板独立，同名文件自动加序号。省略参数时仍直接存入输出目录。
+
+```bash
+python main.py --organize author --name-template "{title} [{id}]" "https://www.youtube.com/watch?v=VIDEO_ID"
+```
 
 用 `--list-formats URL` 查看可用章节、起止秒数和字幕语言。按需组合以下选项。
 

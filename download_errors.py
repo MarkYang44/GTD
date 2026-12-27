@@ -92,7 +92,7 @@ def classify_download_error(
         )
     if any(
         marker in message
-        for marker in ("http error 429", "rate limit", "too many request")
+        for marker in ("http error 429", "rate limit", "too many request", "blocked by server (412)")
     ):
         return _info(
             "RATE_LIMITED",

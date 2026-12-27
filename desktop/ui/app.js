@@ -2,7 +2,7 @@
 // handlers every list uses. State lives in store.js; I/O lives in service.js.
 import { formatError } from "./strings.js";
 import { $, copyText, flash, isMac, setText, shortcutLabel, toast } from "./ui.js";
-import { closeMenu, isMenuOpen } from "./menu.js";
+import { closeMenu, isMenuOpen, toggleMenu } from "./menu.js";
 import { taskKey } from "./tasks.js";
 import { checkCookies } from "./cookie-check.js";
 import * as service from "./service.js";
@@ -15,7 +15,9 @@ import { batchLabel, initBatches, renderBatches, selectBatch } from "./batches.j
 import { initSettings, renderSettings } from "./settings.js";
 import { initSupport, diagnose } from "./support.js";
 
-const VIEWS = ["downloads", "batches", "settings"];
+import { initCatalog, renderCatalog } from "./catalog.js";
+
+const VIEWS = ["downloads", "batches", "subscriptions", "library", "settings"];
 const SHORTCUT_SCOPES = ["all", "active", "queued", "attention", "completed"];
 const select = selector => document.querySelectorAll(selector);
 const dialogOpen = () => Boolean(document.querySelector("dialog[open]"));
@@ -164,6 +166,7 @@ function localize() {
   }
   setText($("search-keys"), shortcutLabel("F"));
   setText($("batch-search-keys"), shortcutLabel("F"));
+  setText($("library-search-keys"), shortcutLabel("F"));
   renderCollection();
 }
 
@@ -212,6 +215,7 @@ function render(s) {
   const counts = renderDownloads(s);
   renderBatches(s);
   renderSettings(s);
+  renderCatalog(s);
   composer.render();
   renderShell(s, counts);
   if (lastView !== s.view) {
@@ -318,13 +322,15 @@ document.addEventListener("keydown", event => {
       composer.pickFile();
     },
     f: () => {
-      if (state.view === "settings") newDownload();
-      const search = $(state.view === "batches" ? "batches-search" : "downloads-search");
+      if (!$(state.view + "-search")) newDownload();
+      const search = $(state.view + "-search");
       search.focus();
       search.select();
     },
     ",": () => openView("settings"),
     6: () => openView("batches"),
+    7: () => openView("subscriptions"),
+    8: () => openView("library"),
   };
   for (const [index, scope] of SHORTCUT_SCOPES.entries()) actions[String(index + 1)] = () => setScope(scope);
   if (!actions[key]) return;
@@ -346,6 +352,11 @@ $("reconnect").addEventListener("click", () => service.boot());
 
 initDownloads(shared);
 initBatches(shared);
+$("scope-picker").onclick = () => toggleMenu($("scope-picker"), () => ({
+  label: t("scopePicker"), items: SCOPES.map(key => ({ type: "radio", label: t("scope_" + key),
+    checked: state.downloads.scope === key, run: () => setScope(key) })),
+}));
+initCatalog({ revealPath, copyValue, openSource });
 initSettings();
 initSupport();
 onRender(render);

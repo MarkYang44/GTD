@@ -28,7 +28,7 @@
   };
   function showError(error) { currentError = error; $('extract-error').hidden = !error; $('extract-error').textContent = error ? errorText(error) : ''; }
   function persist() { try { if (batchId) localStorage.setItem(KEY, batchId); else localStorage.removeItem(KEY); } catch (_) {} }
-  function renderFile() { $('selected-file').textContent = file ? `${file.name} · ${(file.size / 1048576).toFixed(1)} MiB` : ''; }
+  function renderFile() { $('selected-file').textContent = file ? `${file.name} · ${window.gtdSize(file.size)}` : ''; }
   function setHistoryFeedback(text) { $('history-feedback').textContent = text; $('history-feedback').hidden = !text; }
   function choose(files) {
     if (xhr) return;

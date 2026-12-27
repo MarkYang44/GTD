@@ -26,6 +26,7 @@ from collection_resolver import (
 )
 from download_errors import DownloadFailure, format_cli_error
 from download_matches import media_key
+from download_progress import format_size_bytes
 from downloader import (
     AUDIO,
     AUDIO_FORMATS,
@@ -292,6 +293,7 @@ def resolve_cli_tasks(
     item_selection: str | None = None,
     interactive: bool = False,
     failed_inputs: list[int] | None = None,
+    collections: dict[str, str] | None = None,
 ) -> list[VideoTask]:
     """解析单条或合集输入；合集由 ``--items`` 或交互输入明确选择。"""
     if not inputs:
@@ -347,6 +349,8 @@ def resolve_cli_tasks(
                 continue
             seen.add(key)
             tasks.append((entry.platform, entry.url))
+            if collections is not None and entry.collection:
+                collections[entry.url] = entry.collection
     return tasks
 
 
@@ -587,7 +591,7 @@ def split_subtitle_flags(args):
 
 def split_output_flags(args):
     """Extract optional output choices, keeping case and whitespace inside templates."""
-    keys = {"--quality": "quality", "--codec": "codec", "--name-template": "template",
+    keys = {"--quality": "quality", "--codec": "codec", "--name-template": "template", "--organize": "organize",
             "--start": "start", "--end": "end", "--language": "language", "--secondary-language": "secondary"}
     options = {}
     remaining = []
@@ -642,7 +646,7 @@ def list_formats(inputs):
                 print("  暂无格式信息，将在下载时选择")
             for row in rows:
                 codec = CODECS.get(row["codec"], "其他")
-                size = f"≈{row['bytes'] / 1048576:.1f} MiB" if row["bytes"] else "大小未知"
+                size = "≈" + format_size_bytes(row["bytes"], 1) if row["bytes"] else "大小未知"
                 fps = f"  {row['fps']} fps" if row["fps"] else ""
                 print(f"  {row['quality']}  {row['resolution']}  {codec}{fps}  {size}")
     return int(failed)
@@ -661,6 +665,7 @@ def main() -> int:
     output_options = {}
     command_line_mode = len(sys.argv) > 1
     failed_inputs = []
+    collections = {}
     if command_line_mode:
         try:
             filtered_args, output_options, preview = split_output_flags(sys.argv[1:])
@@ -684,6 +689,7 @@ def main() -> int:
                 item_selection=item_selection,
                 interactive=False,
                 failed_inputs=failed_inputs,
+                **({"collections": collections} if output_options.get("organize") == "collection" else {}),
             )
         except DownloadFailure as error:
             print(f"❌ {format_cli_error(error)}")
@@ -693,7 +699,7 @@ def main() -> int:
             print(
                 "   用法: python main.py [--audio [--flac | --audio-format FORMAT]] "
                 "[--clip START END] [--subtitle-only [--language en [--secondary-language zh]]] "
-                "[--list-formats] [--quality 1080p] [--codec h264] [--name-template '{title}'] "
+                "[--organize author|collection|platform] [--list-formats] [--quality 1080p] [--codec h264] [--name-template '{title}'] "
                 "[--turbo] [--subtitles] [--auto-subtitles] [--danmaku] [--output-dir PATH] [--items all|1,3-5] <URL1> [URL2] ..."
             )
             return 1
@@ -744,6 +750,7 @@ def main() -> int:
         output_dir=output_dir,
         **({"subtitle_options": subtitle_options} if subtitle_options else {}),
         **({"output_options": output_options} if output_options else {}),
+        **({"collections": collections} if collections else {}),
     )
     print_summary(results, media_type=media_type, output_dir=output_dir)
     if failed_inputs:

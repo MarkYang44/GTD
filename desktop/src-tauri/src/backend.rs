@@ -59,7 +59,8 @@ fn allowed(path: &str, post: bool) -> bool {
         value.len() == 32 && value.bytes().all(|c| c.is_ascii_hexdigit())
     }
     match (post, path.split('/').collect::<Vec<_>>().as_slice()) {
-        (_, ["", "api", "desktop", "settings"]) => true,
+        (_, ["", "api", "desktop", "settings" | "subscriptions" | "library"]) => true,
+        (false, ["", "api", "desktop", "activity"]) => true,
         (true, ["", "api", "desktop", "diagnostics" | "updates"]) => true,
         (true, ["", "api", "desktop", "cookies" | "cookie-check" | "extract" | "batch-action"]) => {
             true
@@ -325,6 +326,12 @@ mod tests {
     #[test]
     fn only_explicit_json_routes_are_forwarded() {
         let id = "37a9154304876b0bfefcfbc406021da7";
+        for path in ["/api/desktop/library", "/api/desktop/subscriptions"] {
+            assert!(allowed(path, false) && allowed(path, true));
+            assert!(!allowed(&format!("{path}/remove"), true));
+        }
+        assert!(allowed("/api/desktop/activity", false));
+        assert!(!allowed("/api/desktop/activity", true));
         assert!(allowed("/api/desktop/settings", false));
         assert!(allowed("/api/desktop/settings", true));
         assert!(allowed("/api/output-plan", true));

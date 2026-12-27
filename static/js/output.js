@@ -280,8 +280,7 @@
   function describe(entry, tr) {
     const row = entry.variant;
     if (!row) return entry.filename || "";
-    const size = !row.bytes ? tr("大小未知", "Size unknown") : row.bytes >= 1024 ** 3
-      ? "≈" + (row.bytes / 1024 ** 3).toFixed(1) + "\u00a0GiB" : "≈" + (row.bytes / 1024 ** 2).toFixed(1) + "\u00a0MiB";
+    const size = row.bytes ? "≈" + window.gtdSize(row.bytes) : tr("大小未知", "Size unknown");
     return [row.resolution, row.fps && row.fps + " fps", codecs[row.codec], size,
       entry.codec_fallback && tr("已改用其他编码", "Preferred codec unavailable"), entry.filename].filter(Boolean).join(" · ");
   }

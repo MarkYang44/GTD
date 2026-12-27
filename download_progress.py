@@ -4,6 +4,7 @@ This module deliberately depends only on the small cancellation protocol below,
 so progress reporting remains reusable without importing the download orchestrator.
 """
 
+import math
 import re
 from typing import Callable, Protocol
 
@@ -54,19 +55,20 @@ def format_eta(eta: object) -> str:
     return f"{minutes:02d}:{seconds:02d}"
 
 
-def format_size_bytes(value: object) -> str:
+def format_size_bytes(value: object, precision: int = 2) -> str:
     try:
         size = float(value)
     except (TypeError, ValueError):
         return ""
-    if size <= 0:
+    if not math.isfinite(size) or size <= 0:
         return ""
     units = ("B", "KiB", "MiB", "GiB", "TiB")
     unit_index = 0
     while size >= 1024 and unit_index < len(units) - 1:
         size /= 1024
         unit_index += 1
-    precision = 0 if unit_index == 0 else 2
+    if unit_index == 0:
+        precision = 0
     return f"{size:.{precision}f} {units[unit_index]}"
 
 

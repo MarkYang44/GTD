@@ -12,7 +12,7 @@
     if (rect.left < -1 || rect.right > width + 1) issues.add(name(el) + " outside viewport");
     if (el.scrollWidth > el.clientWidth + 2 && !el.matches("select")) issues.add(name(el) + " overflow " + (el.scrollWidth - el.clientWidth) + "px");
   }
-  for (const row of all(".composer-bar, .output-fields, .output-row, #output-tokens, .output-save, .output-actions, .view-header, .task-line, .group-heading, .cookie-row, .setting-row, .topbar-inner, .download-location-row, .dialog-toolbar, .dialog-actions, .report-row, .collection-entry")) {
+  for (const row of all(".catalog-row, .catalog-tools, .scope-line, #library-tools, .composer-bar, .output-fields, .output-row, #output-tokens, .output-save, .output-actions, .view-header, .task-line, .group-heading, .cookie-row, .setting-row, .topbar-inner, .download-location-row, .dialog-toolbar, .dialog-actions, .report-row, .collection-entry")) {
     const children = [...row.children].filter(visible).map(box);
     children.forEach((a, i) => children.slice(i + 1).forEach(b => {
       if (Math.min(a.right,b.right) - Math.max(a.left,b.left) > 2 &&
@@ -35,13 +35,19 @@
   for (const el of all(".menu, dialog[open], .selection-bar")) {
     if (box(el).bottom > innerHeight + 1 || box(el).top < -1) issues.add(name(el) + " vertical clipping");
   }
-  for (const dialog of all("#collection[open], #support[open], #output-dialog[open], .output-controls dialog[open]")) {
+  for (const dialog of all("#feed-dialog[open], #remove-dialog[open], #collection[open], #support[open], #output-dialog[open], .output-controls dialog[open]")) {
     if (dialog.scrollHeight > dialog.clientHeight + 2) issues.add(name(dialog) + " controls clipped");
   }
   for (const el of all("#composer-media")) {
     const segments = [...el.querySelectorAll("label")].map(box);
     if (segments.some(s => Math.abs(s.top - segments[0].top) > 1 || s.right > box(el).right + 1))
       issues.add("media choices wrapped or clipped");
+  }
+  if (matchMedia("(pointer: coarse)").matches) {
+    for (const el of all("#library-tools select, #feed-dialog select, #add-feed, .catalog-tools button")) {
+      const target = parseFloat(getComputedStyle(el).getPropertyValue("--touch-target"));
+      if (box(el).height < target) issues.add(name(el) + " short touch target");
+    }
   }
   for (const el of all("#composer-submit")) {
     const file = all("#composer-from-file")[0];

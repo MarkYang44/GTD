@@ -66,6 +66,7 @@ class TaskSeed:
     title: str | None = None
     position: int | None = None
     carousel_index: int | None = None
+    collection: str = ""
 
 
 class TaskManager:
@@ -107,6 +108,7 @@ class TaskManager:
         self._max_workers = max_workers
         self._limits = {"bilibili": max_bilibili, "instagram": max_instagram}
         self._running = Counter()
+        self._outcomes = Counter()
         self._pending: list[tuple[str, TaskState]] = []
         self._order = 0
         self._stopping = False
@@ -176,6 +178,8 @@ class TaskManager:
                     for key in ("quality", "codec"):
                         if "{" + key + "}" in output_options["template"]:
                             version_key += "\x1f" + output_options.get(key, "")
+                if output_options.get("organize"):
+                    version_key += "\x1f" + output_options["organize"] + "\x1f" + entry.collection
                 for field in ("start", "end", "language", "secondary"):
                     if field in output_options:
                         version_key += "\x1f" + output_options[field]
@@ -237,9 +241,15 @@ class TaskManager:
                 matches.setdefault(key, []).append(path)
         return matches
 
-    def download_matches(self, media_type, audio_format, subtitles, output_options=None):
+    def download_matches(self, media_type, audio_format, subtitle_options, output_options=None):
         with self._lock:
-            return self._matches_locked(media_type, audio_format, subtitles, output_options)
+            return self._matches_locked(media_type, audio_format, subtitle_options, output_options)
+
+    def activity(self):
+        """Small session counters for the tray, independent of history retention."""
+        with self._lock:
+            return dict(active=sum(self._running.values()), queued=len(self._pending),
+                        completed=self._outcomes["completed"], failed=self._outcomes["failed"])
 
     def list_batches(self) -> list[dict[str, object]]:
         """Newest-first summaries without task payloads."""
@@ -437,6 +447,7 @@ class TaskManager:
                 source.get("title"),
                 source.get("position"),
                 source.get("carousel_index"),
+                source.get("collection", ""),
             )
             task = self._new_task(
                 seed,
@@ -502,6 +513,7 @@ class TaskManager:
             "platform": seed.platform,
             "url": seed.url,
             "title": seed.title,
+            **({"collection": seed.collection} if seed.collection else {}),
             "position": seed.position or (index if (output_options or {}).get("template") else None),
             "carousel_index": seed.carousel_index,
             "media_type": media_type,
@@ -599,6 +611,8 @@ class TaskManager:
                 index = task.get("position") or task["index"]
                 output_args = dict(output_options=deepcopy(task["output_options"]), index=index,
                                    total=max(index, len(self._require_batch(batch_id)["tasks"])))
+                if task["output_options"].get("organize") == "collection" and task.get("collection"):
+                    output_args["collection_title"] = task["collection"]
             log_download_event(
                 self._logger,
                 "attempt_started",
@@ -716,6 +730,7 @@ class TaskManager:
             if status != "completed" and task.pop("pause_requested", False):
                 status = "paused"
             attempt = task["attempts"][-1]
+            self._outcomes[status] += 1
             attempt["status"] = status
             attempt["finished_at"] = time.time()
             elapsed = round(time.monotonic() - started_at, 3)

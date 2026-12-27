@@ -96,6 +96,10 @@ def index():
     return render_template("index.html")
 
 
+def size_controls():
+    return send_file(Path(__file__).parent / "desktop" / "ui" / "bytes.js", mimetype="text/javascript")
+
+
 def section_controls():
     return send_file(Path(__file__).parent / "desktop" / "ui" / "sections.js", mimetype="text/javascript")
 
@@ -314,7 +318,11 @@ def api_download():
 
 def api_batches():
     """List locally saved batch summaries, newest first."""
-    return jsonify({"batches": task_manager.list_batches()})
+    result = {"batches": task_manager.list_batches()}
+    feeds = current_app.extensions.get("gtd.subscriptions")
+    if feeds and (progress := feeds.progress()):
+        result["feeds"] = progress
+    return jsonify(result)
 
 
 def api_batch_status(batch_id: str):
@@ -413,6 +421,7 @@ def create_app(config=None, *, manager=None, uploads=None):
     configure_runtime(application, manager=manager, uploads=uploads)
     for rule, view, methods in (
         ("/", index, ["GET"]),
+        ("/shared/bytes.js", size_controls, ["GET"]),
         ("/shared/sections.js", section_controls, ["GET"]),
         ("/guide", guide, ["GET"]),
         ("/kozekilmu", kozekilmu, ["GET"]),

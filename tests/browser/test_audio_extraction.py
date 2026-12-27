@@ -6,7 +6,7 @@ import tempfile
 import threading
 import unittest
 
-from flask import Flask, jsonify
+from flask import Flask, jsonify, send_file
 from playwright.sync_api import sync_playwright, expect
 from werkzeug.serving import make_server
 from test_reliability import QuietHandler, ROOT
@@ -29,6 +29,7 @@ class ExtractionBrowserTests(unittest.TestCase):
         cls.addClassCleanup(manager.shutdown)
         app = Flask(__name__, template_folder=str(ROOT / 'templates'), static_folder=str(ROOT / 'static'))
         app.register_blueprint(extraction_blueprint(manager, store, str(root / 'out')))
+        app.add_url_rule('/shared/bytes.js', 'size_controls', lambda: send_file(ROOT / 'desktop/ui/bytes.js'))
         app.add_url_rule('/kozekilmu/tracks', 'kozekilmu_tracks', lambda: 'guide')
         app.add_url_rule('/api/batch/<batch_id>', 'status', lambda batch_id: jsonify(with_download_links(manager.snapshot(batch_id))))
         cls.server = make_server('127.0.0.1', 0, app, request_handler=QuietHandler)
@@ -53,6 +54,7 @@ class ExtractionBrowserTests(unittest.TestCase):
                 expect(page.locator('html')).to_have_attribute('data-theme', theme)
                 self.assertLessEqual(page.evaluate('document.documentElement.scrollWidth'), width)
                 page.locator('#video-file').set_input_files(str(self.video))
+                expect(page.locator('#selected-file')).to_contain_text('KiB')
                 page.locator('.format-option').filter(has=page.locator(f'input[value="{mode}"]')).click()
                 expect(page.locator(f'input[name="audio_format"][value="{mode}"]')).to_be_checked()
                 page.locator('#extract-submit').click()

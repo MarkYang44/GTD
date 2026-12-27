@@ -20,7 +20,7 @@ Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), Flask, and FFmpeg, GTD brin
 
 ## Desktop app
 
-Get the package for your platform from [GitHub Releases](https://github.com/MarkYang44/GTD/releases) when a desktop release is available. Each package includes Python, FFmpeg, ffprobe, Node.js, and aria2. The desktop workspace includes Downloads, Queue, History, Extract, and Settings.
+Get the package for your platform from [GitHub Releases](https://github.com/MarkYang44/GTD/releases). Each package includes Python, FFmpeg, ffprobe, Node.js, and aria2. Subscribe to channels, manage batches, find saved files and extract audio from local videos.
 
 | Platform | Install |
 | --- | --- |
@@ -36,6 +36,15 @@ The default output folder is `Downloads/GTD`. Set a different folder, choose a t
 
 Before previewing links, retrying, or downloading again, Desktop checks each platform once per request. It checks local expiration first, then sends relevant sign-in cookies only to the corresponding platform over HTTPS to verify the session. If verification fails or is inconclusive, you can continue for public content or cancel. Both Settings and the pre-download prompt verify new files before saving. If the platform is unavailable or rate-limits verification, GTD keeps the previous file. Choosing to continue without a file silences missing-file prompts for new links on that platform until restart. A valid session does not guarantee access to a specific video.
 
+### Subscriptions, background mode and the library
+
+1. In **Subscriptions → Subscribe**, paste a YouTube channel, Shorts tab or playlist, or a Bilibili space or collection. Choose a preset, folder and check interval. The first successful check records existing items. Review new items as they arrive, check now, pause, edit or unsubscribe.
+2. **Auto-download** queues future additions and skips matching tasks already in the queue or history. GTD asks you to review more than 20 additions at once or a completely changed channel list. Items already awaiting review stay there. Each subscription keeps its own copy of the preset and folder.
+3. Under **Settings**, enable **Keep running when the window closes** to continue downloads and scheduled checks in the background. Optional notifications show counts only. Open or quit GTD from the macOS menu bar or Windows system tray. Quitting stops checks until the next launch.
+4. In **Library**, search files, creators or folders. Filter by source, type, favorites or availability. Sort by date, size or name. Click a filename for details or the folder icon to reveal it. Removing a library entry keeps the file and task history. GTD indexes only its own completed outputs, including those still in history when you upgrade.
+
+You can follow up to 50 sources. Choose a 15-minute, hourly, 6-hour or daily interval. GTD checks the latest 50 channel uploads and supports playlists of up to 500 items. Long gaps between checks can miss older uploads. Checks use imported cookies for the corresponding platform. Check the subscription for sign-in or rate-limit errors. Instagram downloads still work by individual link.
+
 ### Queue recovery, clips and standalone subtitles
 
 - **Recover the queue.** Pause a standard download or waiting item from its row, or select several tasks. Drag within the queued or paused group to change priority, or focus a row and use Alt/Option + ↑ or ↓. After restarting, open **Queue** and choose **Resume** or **Resume all**. GTD starts a fresh transfer of each selected item with its original options and folder. Finished files stay in place. An active aria2c transfer cannot be paused.
@@ -48,6 +57,7 @@ Paste a link and press Enter to keep the usual best-quality download. For more c
 
 - Choose a short-edge limit from 144p to 4320p, including 720p, 1080p and 4K. Portrait and landscape videos use the same limit. GTD prefers the selected source codec (H.264, HEVC, VP9 or AV1) within that limit. It can use another available codec but never upscales or transcodes to meet a preference. A known lack of matching resolutions is flagged before download.
 - Size estimates cover video and audio streams. Covers, subtitles, container overhead and platform changes can affect the saved file. Some playlist items have no format information until download.
+- **Organize files** creates one subfolder per creator, collection or channel, or platform. Single links without a collection use the creator. Desktop and Web presets remember this choice. Small files use B or KiB.
 - Use **Save as…** to save up to 24 named presets with format, tracks, turbo, folder and naming options. A preset can follow the default folder or use a custom one without changing Settings. Choose a preset and click **Edit…** to update, rename or remove it. The Web app stores its own presets in the current browser.
 - Leave the template empty for the original names. Try `{index} {uploader} - {title} [{quality}]`. Supported fields are `{title}`, `{uploader}`, `{id}`, `{platform}`, `{date}`, `{index}`, `{quality}` and `{codec}`. Use a filename only, up to 120 characters. GTD adds the extension, cleans invalid characters and preserves existing files with numbered suffixes. Preview values may change when full metadata becomes available.
 
@@ -171,7 +181,7 @@ python main.py "https://www.youtube.com/watch?v=VIDEO_ID"
 
 # Inspect available streams without downloading, then choose a limit, codec and name
 python main.py --list-formats "https://www.youtube.com/watch?v=VIDEO_ID"
-python main.py --quality 1080p --codec h264 --name-template "{index} {title} [{quality}]" "https://www.youtube.com/watch?v=VIDEO_ID"
+python main.py --quality 1080p --codec h264 --organize author --name-template "{index} {title} [{quality}]" "https://www.youtube.com/watch?v=VIDEO_ID"
 
 # Save one range or a two-language SRT. --list-formats also shows chapters and languages.
 python main.py --clip 00:05.2 00:12.5 "https://www.youtube.com/watch?v=VIDEO_ID"
