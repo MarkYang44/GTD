@@ -331,8 +331,11 @@ class DesktopWorkspaceTest(unittest.TestCase):
         rows.first.press("Alt+ArrowDown")
         expect(rows.first).to_contain_text("Evening walk")
         self.assertEqual(self.call_body("/api/batch/live/task/wait/move", page), {"target":"next", "after":True})
+        # The DOM order changes before the two rows finish sliding past each other.
+        rows.nth(1).evaluate("el => Promise.all(el.closest('.task-row').getAnimations().map(a => a.finished))")
         rows.nth(1).drag_to(rows.first, target_position={"x": 35, "y": 3})
         expect(rows.first).to_contain_text("Waiting clip")
+        self.assertEqual(self.call_body("/api/batch/live/task/wait/move", page), {"target":"next", "after":False})
         page.get_by_role("button", name="Pause all", exact=True).click()
         expect(rows).to_have_count(5)
         self.assertEqual(self.call_body("/api/desktop/batch-action", page)["action"], "pause")
