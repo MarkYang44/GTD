@@ -366,7 +366,9 @@ class Row {
       const fixButton = fix && button(t(fix === "cookies" ? "fixCookies" : "fixFolder", { platform: platformName(task.platform, t) }),
         () => handlers.onFix(fix, task), "secondary compact", fix === "cookies" ? "key" : "folder");
       if (fixButton) fixButton.dataset.focusKey = "fix";
-      fragment.append(callout({ tone: "error", ...parts, actions: fixButton ? [fixButton] : [], codeLabel: t("errorCode") }));
+      const diagnose = button(t("diagnostics"), () => handlers.onDiagnose(task), "secondary compact", "info");
+      diagnose.dataset.focusKey = "diagnose";
+      fragment.append(callout({ tone: "error", ...parts, actions: [fixButton, diagnose].filter(Boolean), codeLabel: t("errorCode") }));
     }
 
     const notes = [];

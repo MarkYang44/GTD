@@ -17,6 +17,10 @@ class GalleryBrowserTests(BrowserReliabilityTests):
         self.page.wait_for_function("Math.abs(document.querySelector('#race-gallery').scrollLeft - 4 * document.querySelector('#race-gallery').clientWidth) < 2")
         expect(self.page.get_by_role('button', name='Next image', exact=True)).to_be_disabled()
         self.page.set_viewport_size({'width': 375, 'height': 667})
+        # The old desktop dimensions can still satisfy the slide-five check while the
+        # ResizeObserver is pending. Let the mobile layout and its snap adjustment settle.
+        self.page.wait_for_function("document.querySelector('#race-gallery').clientWidth <= 375")
+        self.page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         self.page.wait_for_function("Math.abs(document.querySelector('#race-gallery').scrollLeft - 4 * document.querySelector('#race-gallery').clientWidth) < 2")
         track.focus()
         self.page.keyboard.press('Home')

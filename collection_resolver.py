@@ -7,13 +7,15 @@ import threading
 import time
 import uuid
 from dataclasses import asdict, dataclass, replace
+from functools import partial
 from itertools import islice
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import yt_dlp
 import network_settings  # Apply direct networking to this process and helpers.
 
-from download_errors import DownloadFailure, classify_download_error
+from download_errors import DownloadErrorInfo, DownloadFailure, classify_download_error
+from download_matches import media_key
 import media_sources
 from media_sources import (
     BILIBILI,
@@ -45,6 +47,9 @@ class CollectionEntry:
     selectable: bool
     unavailable_reason: str | None
     title_is_generated: bool = False
+    input_index: int = 1
+    error_code: str | None = None
+    carousel_index: int | None = None
 
 
 @dataclass(frozen=True)
@@ -168,24 +173,36 @@ def _platform_for_url(normalized: str) -> str | None:
 def resolve_collection(
     text: str,
     ydl_factory=yt_dlp.YoutubeDL,
+    *,
+    batch: bool = False,
 ) -> CollectionPreview:
     normalized = normalize_url(text)
     platform = _platform_for_url(normalized)
     if platform not in {YOUTUBE, INSTAGRAM, BILIBILI}:
         raise CollectionResolveError(
-            classify_download_error(
-                ValueError("unsupported collection URL"),
-                stage="collection",
-            )
+            DownloadErrorInfo("UNSUPPORTED_PLATFORM", "无法识别这个链接",
+                              "请粘贴 YouTube、Instagram 或 Bilibili 链接", False)
         )
 
     try:
-        with ydl_factory(_preview_options(platform)) as ydl:
+        options = _preview_options(platform)
+        if batch:
+            # One unreachable host should not consume the whole batch's time budget.
+            options.update(socket_timeout=10, extractor_retries=0)
+        with ydl_factory(options) as ydl:
             info = ydl.extract_info(normalized, download=False)
+            # Lazy playlists may make more requests when iterated. Keep these inside
+            # the extractor lifetime and the per-input error boundary.
+            return _expand_info(info, platform, normalized)
+    except CollectionResolveError:
+        raise
     except Exception as error:
         raise CollectionResolveError(
             classify_download_error(error, platform, stage="collection")
         ) from error
+
+
+def _expand_info(info, platform, normalized):
     if not isinstance(info, dict):
         raise CollectionResolveError(
             classify_download_error(
@@ -233,6 +250,7 @@ def resolve_collection(
                 selectable=selectable,
                 unavailable_reason=unavailable_reason,
                 title_is_generated=not bool(entry.get("title")),
+                carousel_index=position if is_expanded and platform == INSTAGRAM else None,
             )
         )
 
@@ -254,6 +272,52 @@ def resolve_collection(
     )
 
 
+def _failed_preview(text: str, position: int, error: DownloadFailure) -> CollectionPreview:
+    """Keep a stable slot for the failed source without exposing extractor details."""
+    entry = CollectionEntry(
+        id="error", title=f"输入 {position}",
+        platform=_platform_for_url(normalize_url(text)) or "unknown", url=None,
+        position=1, thumbnail=None, selectable=False, input_index=position,
+        unavailable_reason=error.info.message, error_code=error.info.error_code,
+        title_is_generated=True,
+    )
+    return CollectionPreview(uuid.uuid4().hex, entry.title, entry.platform,
+                             (entry,), False, title_is_generated=True)
+
+
+def _input_key(text):
+    url = normalize_url(text)
+    # A watch link with list= can expand into a different playlist from its single video.
+    if detect_platform(url) == YOUTUBE and "list" not in dict(parse_qsl(urlsplit(url).query)):
+        return media_key(YOUTUBE, url)
+    return url
+
+
+def input_previews(inputs, resolve):
+    """Share extraction within this submission only, preserving each original input slot."""
+    cached = {}
+    for position, text in enumerate(inputs, 1):
+        key = _input_key(text)
+        if key not in cached:
+            try:
+                preview = resolve(text, batch=len(inputs) > 1)
+                if not preview.entries:
+                    raise CollectionResolveError(classify_download_error(
+                        ValueError("empty collection"), stage="collection"))
+                cached[key] = preview
+            except DownloadFailure as error:
+                if len(inputs) == 1:
+                    raise
+                # Cache the public classification, not an exception traceback with extractor state.
+                cached[key] = replace(error.info, technical_detail="")
+        item = cached[key]
+        if isinstance(item, DownloadErrorInfo):
+            error = CollectionResolveError(item)
+            yield position, _failed_preview(text, position, error), error
+        else:
+            yield position, item, None
+
+
 def resolve_inputs(
     inputs: list[str],
     ydl_factory=yt_dlp.YoutubeDL,
@@ -268,11 +332,8 @@ def resolve_inputs(
     merged_entries: list[CollectionEntry] = []
     previews: list[CollectionPreview] = []
     truncated = False
-    for input_position, text in enumerate(inputs, start=1):
-        if len(merged_entries) >= MAX_PREVIEW_ENTRIES:
-            truncated = True
-            break
-        preview = resolve_collection(text, ydl_factory=ydl_factory)
+    resolve = partial(resolve_collection, ydl_factory=ydl_factory)
+    for input_position, preview, _ in input_previews(inputs, resolve):
         previews.append(preview)
         remaining = MAX_PREVIEW_ENTRIES - len(merged_entries)
         retained_entries = preview.entries[:remaining]
@@ -284,13 +345,18 @@ def resolve_inputs(
                     entry,
                     id=f"{input_position}:{entry.id}",
                     position=len(merged_entries) + 1,
+                    input_index=input_position,
                 )
             )
+        if len(merged_entries) >= MAX_PREVIEW_ENTRIES and input_position < len(inputs):
+            truncated = True
+            break
 
     platforms = {entry.platform for entry in merged_entries}
     platform = next(iter(platforms)) if len(platforms) == 1 else "mixed"
     is_single = (
-        len(previews) == 1
+        len(inputs) == 1
+        and len(previews) == 1
         and previews[0].is_single
         and len(merged_entries) == 1
     )

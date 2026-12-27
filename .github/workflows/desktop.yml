@@ -101,6 +101,9 @@ jobs:
         run: |
           export PATH="$PWD/desktop/src-tauri/runtime/bin:$PATH"
           python -m unittest discover -s tests -p 'test_desktop_backend.py'
+          python -m unittest discover -s tests -p 'test_batch_safety.py'
+          python -m unittest discover -s tests -p 'test_desktop_support.py'
+          python -m unittest discover -s tests -p 'test_desktop_transfer.py'
           python -m unittest discover -s tests -p 'test_local_audio.py'
           python -m unittest discover -s tests -p 'test_source_flac.py'
       - name: Verify renderer

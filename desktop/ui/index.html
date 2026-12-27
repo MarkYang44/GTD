@@ -241,6 +241,11 @@
               <h2 id="settings-about" data-copy="about">About</h2>
               <div class="setting-row">
                 <div class="setting-copy"><span class="setting-label" data-copy="appVersion">GTD Desktop</span><p id="app-version">Generalized Transmedia Downloader</p></div>
+                <button class="button secondary compact" id="check-updates" type="button" data-copy="checkUpdates">Check for updates</button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-copy"><span class="setting-label" data-copy="diagnostics">Diagnostics</span><p data-copy="diagnosticsHint">Check local tools, free space, and the default download folder.</p></div>
+                <button class="button secondary compact" id="run-diagnostics" type="button" data-copy="runDiagnostics">Run diagnostics</button>
               </div>
               <div class="setting-row" id="data-folder-row" hidden>
                 <div class="setting-copy"><span class="setting-label" data-copy="dataFolder">App data</span><p data-copy="dataFolderHint">Settings, task history, logs and imported cookies.</p><code class="path" id="data-folder"></code></div>
@@ -254,6 +259,21 @@
   </div>
 
   <dialog id="cookie-check" aria-labelledby="cookie-check-title"></dialog>
+  <dialog id="support" aria-labelledby="support-title" aria-describedby="support-intro">
+    <div class="dialog-top">
+      <div class="dialog-heading">
+        <h2 id="support-title" tabindex="-1"></h2>
+        <p class="dialog-meta" id="support-intro"></p>
+      </div>
+      <button type="button" class="icon-button" id="close-support" data-label="close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div id="support-body" class="support-body" aria-live="polite" tabindex="0"></div>
+    <div class="dialog-actions">
+      <p id="support-status" role="status" class="dialog-meta"></p>
+      <button type="button" class="button secondary compact" id="support-retry" data-copy="sessionRecheck">Check again</button>
+      <button type="button" class="button primary" id="copy-report" data-copy="copyReport">Copy report</button>
+    </div>
+  </dialog>
   <dialog id="collection" aria-labelledby="collection-heading" aria-describedby="collection-meta">
     <div class="dialog-top">
       <div class="dialog-heading">

@@ -84,6 +84,7 @@ class TaskState(ProgressSnapshot, total=False):
     url: str
     title: str | None
     position: int | None
+    carousel_index: int | None
     media_type: str
     audio_format: str
     speed_mode: str

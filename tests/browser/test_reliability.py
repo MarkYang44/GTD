@@ -93,6 +93,26 @@ class BrowserReliabilityTests(unittest.TestCase):
     def tearDown(self):
         self.assertEqual(self.errors, [], 'browser JavaScript errors')
 
+    def test_duplicate_partial_failure_and_saved_override(self):
+        from test_desktop_workspace import MIXED_PREVIEW
+        self.page.route("**/api/preview", lambda route: route.fulfill(json=MIXED_PREVIEW))
+        self.page.goto(self.url)
+        field = self.page.locator("#videoUrls")
+        field.fill("one\n two \n\nthree\nfour\nfive\nsix")
+        self.page.locator("#videoDownloadButton").click()
+        entries = self.page.locator(".collection-entry-checkbox")
+        expect(entries).to_have_count(6)
+        self.assertEqual(entries.evaluate_all("items => items.map(i => i.checked)"),
+                         [True, False, False, False, False, True])
+        expect(entries.nth(1)).to_be_disabled()
+        expect(entries.nth(4)).to_be_disabled()
+        expect(self.page.locator("#collectionPreviewList")).to_contain_text("timed out")
+        entries.nth(3).locator("..").click()
+        with self.page.expect_request("**/api/download") as request:
+            self.page.locator("#collectionSubmitButton").click()
+        self.assertEqual(request.value.post_data_json["selected_entry_ids"], ["new", "saved", "missing"])
+        expect(field).to_have_value("two")
+
     def test_video_subtitle_options_snapshot_and_audio_exclusion(self):
         self.page.goto(self.url)
         subtitles = self.page.locator('#videoSubtitlesToggle')

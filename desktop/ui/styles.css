@@ -1037,6 +1037,26 @@ body[data-selecting] .toasts { bottom: 84px; }
 .session-message { padding: 0 var(--space-20) var(--space-12); font-size: var(--type-label); color: var(--muted); overflow-wrap: anywhere; }
 .session-message:empty { display: none; }
 
+/* Support tools reuse the settings hierarchy; only the report scrolls. */
+.support-body { min-height: 0; overflow: auto; padding: 0 var(--space-20) var(--space-16); }
+.support-body:empty { padding: 0; }
+.support-body > * + * { margin-top: var(--space-12); }
+#support-status { flex: 1 1 auto; overflow-wrap: anywhere; }
+#support-title:focus { outline: none; }
+.report-list { user-select: text; -webkit-user-select: text; cursor: text; }
+.report-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: var(--space-12);
+  padding: var(--space-8) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--type-label);
+  overflow-wrap: anywhere;
+}
+.report-row:last-child { border-bottom: 0; }
+.report-row dt { color: var(--muted); }
+.report-row dd { text-align: end; font-variant-numeric: tabular-nums; }
+.report-warning { color: var(--warning); }
 /* Collection dialog */
 dialog {
   width: min(var(--dialog-width), calc(100% - 40px));
@@ -1061,7 +1081,15 @@ dialog[data-closing]::backdrop { animation: backdrop-out 150ms ease-out forwards
 @keyframes backdrop-out { to { opacity: 0; } }
 .dialog-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-12); padding: 18px var(--space-16) 14px var(--space-20); }
 .dialog-heading { display: grid; gap: 3px; min-width: 0; }
-#collection-title { font-size: var(--type-label); overflow-wrap: anywhere; }
+#collection { overflow-y: auto; }
+#collection-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  font-size: var(--type-label);
+  overflow-wrap: anywhere;
+}
 .dialog-meta { color: var(--muted); font-size: var(--type-caption); font-variant-numeric: tabular-nums; }
 .dialog-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-10) 14px; padding: var(--space-10) var(--space-20); border-block: 1px solid var(--line); background: var(--raised); }
 .dialog-toolbar .search-field { flex: 1 1 200px; max-width: 320px; }
@@ -1070,6 +1098,7 @@ dialog[data-closing]::backdrop { animation: backdrop-out 150ms ease-out forwards
 .dialog-count[data-full="true"] { color: var(--warning); font-weight: var(--weight-label); }
 #collection-truncated, #collection-notice { margin: var(--space-12) var(--space-20) 0; }
 .collection-list { flex: 1 1 auto; min-height: 140px; padding: var(--space-4) 0; overflow-y: auto; list-style: none; }
+.collection-list:has(> :only-child) { min-height: 0; }
 .collection-entry {
   display: grid;
   grid-template-columns: 16px 34px minmax(0, 1fr);
@@ -1088,7 +1117,9 @@ dialog[data-closing]::backdrop { animation: backdrop-out 150ms ease-out forwards
 .entry-meta { color: var(--muted); font-size: var(--type-caption); }
 .collection-entry[data-available="false"] .entry-title { color: var(--muted); }
 .entry-reason { color: var(--danger); }
-.entry-reason::before { content: "·"; margin-inline: var(--space-6); color: var(--subtle); }
+.entry-reason:not(:first-child)::before { content: "·"; margin-inline: var(--space-6); color: var(--subtle); }
+.collection-entry[data-match] .entry-reason { color: var(--muted); }
+.collection-entry[data-match="missing"] .entry-reason { color: var(--warning); }
 .collection-empty { padding: 26px var(--space-20); color: var(--muted); font-size: var(--type-label); text-align: center; }
 @media (hover: hover) and (pointer: fine) {
   .collection-entry[data-available="true"]:hover { background: var(--raised); }
@@ -1213,6 +1244,8 @@ dialog[data-closing]::backdrop { animation: backdrop-out 150ms ease-out forwards
   .view-summary { white-space: normal; line-height: 1.3; }
   .dialog-summary { flex-basis: 100%; }
   .dialog-actions { justify-content: flex-end; padding-inline: var(--space-12); }
+  .support-body { padding-inline: var(--space-12); }
+  #support-status { flex-basis: 100%; }
   .session-row .button, .dialog-actions .button { min-height: var(--touch-target); padding-inline: var(--space-10); }
   .hero-empty { padding-inline: var(--space-8); }
   .header-search input { min-height: var(--touch-target); }

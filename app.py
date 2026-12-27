@@ -44,7 +44,8 @@ from guide_renderer import render_markdown_file
 from lmu_guide_data import CARS, CIRCUITS, GUIDE_UPDATED
 from lmu_content import template_context as lmu_content_context
 from audio_extract_routes import extraction_blueprint, with_download_links
-from download_requests import DownloadRequestError, parse_download_request
+from download_matches import ActiveDownload, mark_matches
+from download_requests import DownloadRequestError, download_settings, parse_download_request
 from web_runtime import configure_runtime, get_runtime
 
 WEB_HOST = "0.0.0.0"
@@ -238,6 +239,7 @@ def api_preview():
     ):
         return _invalid_request("inputs 必须是非空字符串列表")
     try:
+        preferences, subtitles, _ = download_settings(body)
         preview = resolve_inputs(inputs)
     except CollectionResolveError as error:
         payload = public_error(error)
@@ -245,14 +247,16 @@ def api_preview():
     except ValueError as error:
         return _invalid_request(str(error))
     preview_store.put(preview)
-    return jsonify(preview.to_dict())
+    history = task_manager.download_matches(preferences.media_type, preferences.audio_format, subtitles)
+    return jsonify(mark_matches(preview.to_dict(), history, len(inputs)))
 
 
 def api_download():
     """Parse one submission, then hand execution to the application's manager."""
+    body = request.get_json(silent=True)
     try:
         submission = parse_download_request(
-            request.get_json(silent=True), previews=preview_store,
+            body, previews=preview_store,
             prepare_directory=current_app.config.get("GTD_DIRECTORY_PREPARER", _prepare_output_dir),
             task_factory=make_task,
             normalizer=normalize_url,
@@ -265,8 +269,11 @@ def api_download():
         batch = task_manager.create_batch(
             submission.seeds, preferences.media_type, preferences.audio_format,
             preferences.speed_mode, submission.output_dir,
+            **({"guard_active": True} if "preview_id" in body else {}),
             **({"subtitle_options": submission.subtitle_options} if submission.subtitle_options else {}),
         )
+    except ActiveDownload as error:
+        return _api_error("ALREADY_ACTIVE", str(error), "请返回检查并重新选择任务", 409)
     except ValueError as error:
         return _api_error("INVALID_DOWNLOAD_DIR", str(error),
                           "请输入一个可创建且可写的文件夹，留空则使用默认 downloads", 400)

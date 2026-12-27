@@ -210,8 +210,16 @@ export async function setCookies(platform, path) {
 }
 
 export const checkSessions = body => api("/api/desktop/cookie-check", body);
+export const checkUpdates = () => api("/api/desktop/updates", {});
+export const runDiagnostics = task => api("/api/desktop/diagnostics",
+  task ? { batch_id: task.batch_id, task_id: task.id } : {});
 
-export const previewLinks = inputs => api("/api/preview", { inputs });
+export function previewLinks(inputs, { media_type, audio_format, subtitle_options }) {
+  const body = { inputs };
+  if (media_type === "audio") Object.assign(body, { media_type, audio_format });
+  if (subtitle_options && Object.values(subtitle_options).some(Boolean)) body.subtitle_options = subtitle_options;
+  return api("/api/preview", body);
+}
 
 async function adopt(response) {
   await poll;

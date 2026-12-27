@@ -16,7 +16,7 @@ from task_models import BatchState
 
 _BATCH_FIELDS = ('id', 'created_at', 'media_type', 'audio_format', 'speed_mode', 'download_dir', 'subtitle_options')
 _TASK_FIELDS = (
-    'id', 'index', 'platform', 'url', 'title', 'position', 'media_type',
+    'id', 'index', 'platform', 'url', 'title', 'position', 'carousel_index', 'media_type',
     'audio_format', 'speed_mode', 'download_dir', 'speed_mode_used',
     'turbo_fallback', 'output_version', 'version_key', 'base_filepath',
     'status', 'attempt_count', 'subtitle_options',

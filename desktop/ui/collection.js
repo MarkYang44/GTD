@@ -11,12 +11,14 @@ let preview = null;
 export const collectionOpen = () => Boolean(preview);
 
 export function openCollection({ result, options, onAdded, returnFocus }) {
-  const selected = new Set(result.entries.filter(entry => entry.selectable).slice(0, MAX_SELECTED).map(entry => entry.id));
+  const selected = new Set(result.entries.filter(entry => entry.selectable && !["saved", "repeated"].includes(entry.duplicate))
+    .slice(0, MAX_SELECTED).map(entry => entry.id));
   preview = { result, options, selected, onAdded, returnFocus, busy: false, query: "", last: "", rows: new Map(), empty: null };
   notice("");
   renderCollection();
   openDialog($("collection"));
-  (result.entries.length > 8 ? $("collection-search") : $("submit-collection")).focus();
+  const target = selected.size ? $("submit-collection") : $("collection-list").querySelector("input:enabled");
+  (result.entries.length > 8 ? $("collection-search") : target || $("back-collection")).focus();
 }
 
 function notice(message) {
@@ -27,10 +29,13 @@ function notice(message) {
 }
 
 function entryName(entry) {
+  if (entry.error_code) return t("failedInput", { index: entry.input_index });
   return entry.title_is_generated || !entry.title ? t("untitledItem", { position: entry.position }) : entry.title;
 }
 
 function entryReason(entry) {
+  if (entry.duplicate) return t(`match_${entry.duplicate}`);
+  if (entry.error_code) return errorParts({ error_code: entry.error_code, message: entry.unavailable_reason }, state.language).message;
   if (entry.selectable) return "";
   if (state.language === "en") {
     if (entry.unavailable_reason === "内容不可访问") return "Content is inaccessible";
@@ -42,6 +47,7 @@ function entryReason(entry) {
 function collectionRow(entry) {
   const row = element("li", "collection-entry");
   row.dataset.available = String(entry.selectable === true);
+  if (entry.duplicate) row.dataset.match = entry.duplicate;
   const checkbox = element("input");
   checkbox.type = "checkbox";
   checkbox.value = entry.id;
@@ -49,6 +55,8 @@ function collectionRow(entry) {
   const copy = element("span", "entry-copy");
   const title = element("span", "entry-title");
   const meta = element("span", "entry-meta");
+  meta.id = `entry-meta-${entry.position}`;
+  checkbox.setAttribute("aria-describedby", meta.id);
   copy.append(title, meta);
   row.append(checkbox, position, copy);
   row.addEventListener("click", event => {
@@ -84,15 +92,19 @@ function toggleEntries(entry, checked, range) {
 export function renderCollection() {
   if (!preview) return;
   const { result, options } = preview;
-  const title = (!result.title_is_generated && result.title) || "";
+  const review = result.is_single || result.entries.some(entry => entry.error_code || entry.duplicate);
+  $("collection-heading").textContent = t(review ? "confirmDownloads" : "selectCollection");
+  const title = (!result.is_single && !result.title_is_generated && result.title) || "";
   $("collection-title").textContent = title;
+  $("collection-title").title = title;
   $("collection-title").hidden = !title;
   const unavailable = result.entries.filter(entry => !entry.selectable).length;
-  const seen = [...new Set(result.entries.map(entry => platformName(entry.platform, t)))];
+  const seen = [...new Set(result.entries.filter(entry => entry.platform !== "unknown").map(entry => platformName(entry.platform, t)))];
   const number = value => value.toLocaleString(state.language === "zh" ? "zh-CN" : "en-US");
   $("collection-meta").textContent = [
-    t("collectionMeta", { platform: seen.join(" + "), count: number(result.entries.length) }),
+    seen.length ? t("collectionMeta", { platform: seen.join(" + "), count: number(result.entries.length) }) : "",
     unavailable ? t("collectionUnavailable", { count: number(unavailable) }) : "",
+    result.retry_input_indices?.length ? t("retryInputs") : "",
   ].filter(Boolean).join(" · ");
   if (result.truncated) fillCallout($("collection-truncated"), { tone: "info", message: t("truncated") });
   $("collection-truncated").hidden = !result.truncated;
@@ -151,7 +163,8 @@ function refresh() {
     const metaKey = `${state.language}:${reason}`;
     if (view.meta.dataset.key !== metaKey) {
       view.meta.dataset.key = metaKey;
-      view.meta.replaceChildren(element("span", "", platformName(entry.platform, t)));
+      view.meta.replaceChildren();
+      if (entry.platform !== "unknown") view.meta.append(element("span", "", platformName(entry.platform, t)));
       if (reason) view.meta.append(element("span", "entry-reason", reason));
     }
     nodes.push(view.row);

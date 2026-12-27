@@ -48,6 +48,7 @@ BRIDGE = r"""
       case '/api/capabilities':
         return {aria2c_available: true, default_download_dir: '/media/GTD'};
       case '/api/preview':
+        if (window.previewResult) return structuredClone(window.previewResult);
         if (!args.body.inputs[0].includes('list=')) {
           return {preview_id: 'single', requires_selection: false, entries: [
             {id: 'solo', title: 'Solo clip', platform: 'youtube', position: 1, selectable: true},
@@ -158,6 +159,41 @@ BULK_BRIDGE = RICH_BRIDGE.replace("const batches = [live, old];", """
 """)
 
 
+MIXED_PREVIEW = dict(preview_id="mix", requires_selection=True, retry_input_indices=[2], entries=[
+    dict(id="new", title="Studio visit · Episode 01", platform="youtube", position=1, selectable=True),
+    dict(id="fail", error_code="NETWORK_TIMEOUT", unavailable_reason="网络连接源站超时",
+         platform="youtube", position=2, input_index=2, selectable=False),
+    dict(id="same", title="Studio visit · Episode 01", platform="youtube", position=3,
+         duplicate="repeated", selectable=True),
+    dict(id="saved", title="傍晚的山城 · 暮色与灯火", platform="bilibili", position=4,
+         duplicate="saved", selectable=True),
+    dict(id="busy", title="Mountain path", platform="instagram", position=5,
+         duplicate="active", selectable=False),
+    dict(id="missing", title="City soundscape · 4K", platform="bilibili", position=6,
+         duplicate="missing", selectable=True),
+])
+
+SUPPORT_BRIDGE = r"""
+(() => {
+  const original = window.__TAURI__.core.invoke;
+  window.__TAURI__.core.invoke = async (command, args) => {
+    if (!['/api/desktop/updates', '/api/desktop/diagnostics'].includes(args?.path)) return original(command, args);
+    window.calls.push({command, args});
+    if (window.supportFailure) throw new Error('secret=do-not-print');
+    if (args.path.endsWith('/updates')) return window.releases || {
+      app: {current: '0.2.7', latest: 'v0.2.8', status: 'available'},
+      engine: {current: '2026.12.12', latest: '2026.12.12', status: 'current'},
+    };
+    return {current: '0.2.7', platform: 'private', system: 'Darwin', release: '15.7', machine: 'arm64',
+      tools: {ffmpeg:'8.1.3', ffprobe:'8.1.3', node:'24.22.3', aria2c:'1.37.0'},
+      python: '3.13.9', engine: '2026.12.12', ejs: '0.9.0', folder: {status: 'writable', free_mib: 124812},
+      task: args.body.task_id ? {platform:'youtube', media_type:'video', error_code:'AUTH_REQUIRED', attempts:2,
+        title:'secret', url:'https://example.org', path:'/media/private', message:'Cookie: do-not-print'} : null};
+  };
+})();
+"""
+
+
 class DesktopWorkspaceTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -192,6 +228,103 @@ class DesktopWorkspaceTest(unittest.TestCase):
 
     def call_body(self, path, page=None):
         return (page or self.page).evaluate("(path) => window.calls.findLast(call => call.args.path === path).args.body", path)
+
+    def test_mixed_preview_skips_duplicates_retains_failure_and_allows_override(self):
+        page = self.page
+        page.evaluate("result => {window.previewResult = result}", MIXED_PREVIEW)
+        field = page.locator("#composer-links")
+        links = ["https://youtu.be/clip" + str(n) for n in range(6)]
+        field.fill("\n\n".join(links))
+        page.locator("#composer-submit").click()
+        entries = page.locator("#collection-list input")
+        expect(entries).to_have_count(6)
+        self.assertEqual(entries.evaluate_all("items => items.filter(i => i.checked).map(i => i.value)"), ["new", "missing"])
+        for index in [1, 4]:
+            expect(entries.nth(index)).to_be_disabled()
+        expect(page.locator("#collection-meta")).to_contain_text("stay in the input box")
+        expect(page.locator("#collection-list")).to_contain_text("timed out")
+        entries.nth(3).check()
+        page.locator("#submit-collection").click()
+        expect(field).to_have_value(links[1])
+        self.assertEqual(self.call_body("/api/download")["selected_entry_ids"], ["new", "saved", "missing"])
+        page.evaluate("() => {window.previewResult = null}")
+        page.locator("#composer-submit").click()
+        expect(field).to_have_value("")
+        self.assertEqual(self.call_body("/api/preview"), {"inputs": [links[1]]})
+
+    def test_all_failed_preview_focus_cancel_and_saved_only(self):
+        page = self.page
+        field = page.locator("#composer-links")
+        field.fill("one\ntwo")
+        for index in (1, 3):
+            response = dict(MIXED_PREVIEW, entries=[MIXED_PREVIEW["entries"][index]])
+            page.evaluate("result => {window.previewResult = result}", response)
+            page.locator("#composer-submit").click()
+            expect(page.locator("#submit-collection")).to_be_disabled()
+            expect(page.locator("#back-collection" if index == 1 else "#collection-list input")).to_be_focused()
+            page.keyboard.press("Escape")
+            expect(page.locator("#collection")).not_to_be_visible()
+            expect(field).to_have_value("one\ntwo")
+        self.assertFalse(page.evaluate("calls.some(c => c.args.path === '/api/download')"))
+
+    def test_minimum_window_keeps_mixed_preview_controls_visible(self):
+        page = self.open(BRIDGE, {"width": 680, "height": 550})
+        response = dict(MIXED_PREVIEW, title="旅行 · Field recordings " * 60, truncated=True)
+        page.evaluate("result => {window.previewResult = result}", response)
+        page.locator("#composer-links").fill("demo")
+        page.locator("#composer-submit").click()
+        expect(page.locator("#submit-collection")).to_be_focused()
+        self.assertTrue(page.locator("#collection").evaluate("el => el.scrollHeight <= el.clientHeight + 1"))
+        expect(page.locator("#collection-title")).to_have_attribute("title", response["title"])
+        for control in ("#close-collection", "#submit-collection"):
+            expect(page.locator(control)).to_be_in_viewport(ratio=1)
+
+    def test_private_task_diagnostics_clipboard_and_return_focus(self):
+        page = self.open(RICH_BRIDGE + SUPPORT_BRIDGE, {"width": 680, "height": 550})
+        page.evaluate("Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text=>{window.clip=text}}})")
+        page.get_by_role("button", name=re.compile("^Locked clip")).click()
+        opener = page.locator('[data-focus-key="diagnose"]:visible')
+        opener.focus()
+        opener.press("Enter")
+        expect(page.locator("#support-title")).to_be_focused()
+        expect(page.locator("#support-body")).to_contain_text("AUTH_REQUIRED")
+        self.assertEqual(self.call_body("/api/desktop/diagnostics", page), {"batch_id": "live", "task_id": "lock"})
+        page.locator("#copy-report").click()
+        expect(page.locator("#support-status")).to_have_text("Report copied.")
+        report = page.evaluate("clip")
+        for value in ("AUTH_REQUIRED", "YouTube", "FFmpeg", "8.1.3", "Writable"):
+            self.assertIn(value, report)
+        for value in ("Cookie", "secret", "private", "https://", "do-not-print", "Locked clip", "/media/"):
+            self.assertNotIn(value, report)
+        page.keyboard.press("Escape")
+        expect(opener).to_be_focused()
+        self.assertFalse(page.evaluate("calls.some(c => c.args.path === '/api/desktop/updates')"))
+
+    def test_explicit_update_check_safe_link_partial_failure_and_retry(self):
+        page = self.open(BRIDGE + SUPPORT_BRIDGE, {"width": 390, "height": 844})
+        page.locator('.sidebar button[data-view="settings"]').click()
+        self.assertFalse(page.evaluate("calls.some(c => c.args.path === '/api/desktop/updates')"))
+        page.locator("#check-updates").click()
+        expect(page.locator("#support-body")).to_contain_text("Up to date")
+        self.assertEqual(self.call_body("/api/desktop/updates", page), {})
+        page.locator("#support-body button").click()
+        self.assertEqual(page.evaluate("calls.findLast(c=>c.command==='open_link').args.url"),
+                         "https://github.com/MarkYang44/GTD/releases/tag/v0.2.8")
+        page.evaluate("""window.releases = {app:{current:'0.2.7',status:'limited'},
+                     engine:{current:'2026.11.23',latest:'javascript:evil',status:'available'}}""")
+        page.locator("#support-retry").click()
+        expect(page.locator("#support-body")).to_contain_text("rate limit")
+        expect(page.locator("#support-body button")).to_have_count(0)
+        page.locator("#close-support").click()
+        page.evaluate("window.supportFailure = true")
+        page.locator("#run-diagnostics").click()
+        expect(page.locator("#support-body")).to_contain_text("Reconnect")
+        expect(page.locator("#support")).not_to_contain_text("secret")
+        expect(page.locator("#copy-report")).to_be_hidden()
+        page.evaluate("window.supportFailure = false")
+        page.locator("#support-retry").click()
+        expect(page.locator(".report-list")).to_contain_text("Default output folder")
+        expect(page.locator("#copy-report")).to_be_visible()
 
     def test_regression_retry_uses_current_search_even_when_count_is_unchanged(self):
         page = self.open(RICH_BRIDGE)

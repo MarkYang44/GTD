@@ -36,6 +36,14 @@ The default output folder is `Downloads/GTD`. Set a different folder, choose a t
 
 Before previewing links, retrying, or downloading again, Desktop checks each platform once per request. It checks local expiration first, then sends relevant sign-in cookies only to the corresponding platform over HTTPS to verify the session. If verification fails or is inconclusive, you can continue for public content or cancel. Both Settings and the pre-download prompt verify new files before saving. If the platform is unavailable or rate-limits verification, GTD keeps the previous file. Choosing to continue without a file silences missing-file prompts for new links on that platform until restart. A valid session does not guarantee access to a specific video.
 
+### Batch previews and troubleshooting
+
+- Paste up to 20 lines on Desktop or Web. Failed inputs show their original number and reason. After submission, unresolved links stay in the box for retry. Previews display up to 1,000 items and accept up to 100 selections per batch.
+- GTD compares source IDs and output options across the preview, queue and retained history. Active matches are disabled. Repeats and existing files start unchecked, but you can select them for another copy. Missing files start checked. Changing folders keeps the warning. Parts, carousel positions, audio formats and text track choices are compared separately.
+- Open **Settings → About → Run diagnostics** or expand a failed task to check its specific folder. Local checks cover bundled tools, free space and write access. Review the report before copying. It excludes cookies, titles, URLs and paths. No report is uploaded.
+- **Check for updates** contacts GitHub only on request. GTD and yt-dlp stable releases are checked separately. Download and verify the GTD package, then quit and replace the existing application. The engine ships with the desktop app.
+- The CLI skips duplicate items in a submission, continues after an input fails to resolve, lists failed input numbers and returns a nonzero exit code for partial failures.
+
 [Build and release instructions](desktop/README.md) · [Third-party components](desktop/scripts/third-party.md)
 
 ## See it in action

@@ -54,7 +54,9 @@ python -m unittest discover -s tests/browser -p 'test_*.py'
 cargo test --locked --manifest-path desktop/src-tauri/Cargo.toml
 ```
 
-The native executable supports `--smoke-test`, which initializes the WebView, starts the packaged backend, generates a video using bundled FFmpeg, extracts MP3 through the task queue, and shuts the process down. The package collector invokes it with a minimal system `PATH` and a temporary profile that includes Unicode and spaces. Platform downloads can be checked separately against public URLs or with user-provided cookies in Settings.
+The native executable supports `--smoke-test`. It initializes the WebView, starts the packaged backend, checks the app and engine versions, probes the bundled tools and output folder, tests expired-cookie rejection, extracts MP3 from a generated video through the task queue and shuts down. The package collector invokes it with a minimal system `PATH` and a temporary profile that includes Unicode and spaces. Platform downloads can be checked separately against public URLs or with user-provided cookies in Settings.
+
+`tests/test_desktop_transfer.py` uses a temporary loopback HTTP server and a generated silent video. Only site metadata is substituted. The test exercises real yt-dlp transfers, output verification, missing files and repeat detection. The update checker is manual. Its tests substitute GitHub responses, and package smoke tests do not contact GitHub.
 
 ## Desktop UI
 

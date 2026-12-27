@@ -39,7 +39,7 @@ def _invalid(message):
     return DownloadRequestError("INVALID_REQUEST", message, "请检查请求内容后重试")
 
 
-def _settings(body):
+def download_settings(body):
     if not isinstance(body, dict):
         raise _invalid("请求正文必须是 JSON 对象")
     media_type = body.get("media_type", VIDEO)
@@ -79,7 +79,7 @@ def _preview_seeds(body, previews):
         selected = select_preview_entries(preview, entry_ids)
     except ValueError as error:
         raise _invalid(str(error)) from error
-    return [TaskSeed(entry.platform, str(entry.url), entry.title, entry.position)
+    return [TaskSeed(entry.platform, str(entry.url), entry.title, entry.position, entry.carousel_index)
             for entry in selected]
 
 
@@ -115,7 +115,7 @@ def parse_download_request(body, *, previews: PreviewStore,
                            task_factory: Callable = make_task,
                            normalizer: Callable = normalize_url) -> DownloadSubmission:
     """Keep validation order, explicit preview selection, and rejected URL indexes."""
-    preferences, subtitles, directory = _settings(body)
+    preferences, subtitles, directory = download_settings(body)
     try:
         output_dir = prepare_directory(directory)
     except ValueError as error:

@@ -30,6 +30,10 @@ impl Connection {
             .client
             .request(method, format!("{}{path}", self.addr))
             .bearer_auth(&self.token);
+        if path == "/api/preview" {
+            // Resolve up to 20 inputs independently, including slow or unreachable hosts.
+            req = req.timeout(Duration::from_secs(600));
+        }
         if let Some(body) = body {
             req = req.json(&body);
         }
@@ -56,6 +60,7 @@ fn allowed(path: &str, post: bool) -> bool {
     }
     match (post, path.split('/').collect::<Vec<_>>().as_slice()) {
         (_, ["", "api", "desktop", "settings"]) => true,
+        (true, ["", "api", "desktop", "diagnostics" | "updates"]) => true,
         (true, ["", "api", "desktop", "cookies" | "cookie-check" | "extract" | "batch-action"]) => {
             true
         }
@@ -95,6 +100,7 @@ impl Backend {
             .arg(downloads)
             .current_dir(data)
             .env("PATH", runtime_path(runtime)?)
+            .env("GTD_DESKTOP_VERSION", env!("CARGO_PKG_VERSION"))
             .env("PYTHONUTF8", "1")
             .env_remove("PYTHONPATH")
             .env_remove("PYTHONHOME")
@@ -322,6 +328,12 @@ mod tests {
         assert!(allowed("/api/desktop/settings", true));
         assert!(allowed("/api/desktop/cookie-check", true));
         assert!(!allowed("/api/desktop/cookie-check", false));
+        for name in ["diagnostics", "updates"] {
+            let path = format!("/api/desktop/{name}");
+            assert!(allowed(&path, true));
+            assert!(!allowed(&path, false));
+            assert!(!allowed(&format!("{path}?url=other"), true));
+        }
         assert!(allowed(&format!("/api/batch/{id}/task/{id}/cancel"), true));
         for path in [
             "//127.0.0.1",

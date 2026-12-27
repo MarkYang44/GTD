@@ -71,6 +71,8 @@
     BATCH_NOT_FOUND: ['任务批次不存在或已过期', 'The task batch is missing or expired', '请重新提交下载任务', 'Submit the download tasks again'],
     UNSUPPORTED_PLATFORM: ['该链接不是受支持的 YouTube、Instagram 或 Bilibili 视频页面', 'This URL is not a supported YouTube, Instagram, or Bilibili video page', '播放列表、合集与分 P 请先使用预览功能', 'Preview playlists, collections, and multipart videos first'],
     INVALID_URL: ['链接格式无效', 'Invalid URL', '请粘贴完整的 HTTP(S) 视频链接', 'Paste a complete HTTP(S) video URL'],
+    SOURCE_UNAVAILABLE: ['源站已下架或暂时无法提供该视频', 'Video removed or currently unavailable', '请在浏览器确认视频仍可播放，或更换链接', 'Check playback in your browser or use another link'],
+    ALREADY_ACTIVE: ['已有相同任务正在处理', 'An identical download is in the queue', '请重新预览', 'Go back and preview the links again'],
     FOLDER_PICKER_UNAVAILABLE: ['', 'The folder picker is unavailable', '请在下载位置输入框中手动输入文件夹路径', 'Enter the folder path manually in the download location field'],
     INVALID_DOWNLOAD_DIR: ['', 'Invalid download folder', '请选择或输入一个可创建且可写的文件夹', 'Choose or enter a folder that can be created and written to'],
     INVALID_REQUEST: ['', 'Invalid request', '请检查请求内容后重试', 'Check the request and retry'],
@@ -629,6 +631,8 @@
 
     // Settings are captured now; the card stays disabled until the server answers.
     const settings = {
+      inputs: urls,
+      source: control.textarea.value,
       mediaType,
       subtitleOptions: mediaType === "video" ? {
         subtitles: videoSubtitlesToggle.checked,
@@ -649,10 +653,13 @@
     const control = downloadControls[mediaType];
     let preview;
     try {
+      const body = { inputs };
+      if (mediaType === "audio") Object.assign(body, {media_type: mediaType, audio_format: settings.audioFormat});
+      if (settings.subtitleOptions && Object.values(settings.subtitleOptions).some(Boolean)) body.subtitle_options = settings.subtitleOptions;
       const response = await fetch("/api/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ inputs }),
+        body: JSON.stringify(body),
       });
       preview = await response.json();
       if (!response.ok) {
@@ -685,10 +692,10 @@
     renderCollectionPreview(preview, mediaType);
   }
 
-  // Previews start with every available entry selected, up to the 100-item limit.
-  function selectableEntryIds(preview) {
+  function selectableEntryIds(preview, includeDuplicates = false) {
     const entries = Array.isArray(preview && preview.entries) ? preview.entries : [];
-    return entries.filter(entry => entry.selectable === true).slice(0, 100).map(entry => entry.id);
+    return entries.filter(entry => entry.selectable === true &&
+      (includeDuplicates || !["saved", "repeated"].includes(entry.duplicate))).slice(0, 100).map(entry => entry.id);
   }
 
   function previewHeading(preview) {
@@ -709,6 +716,16 @@
     scrollToElement(collectionPreview, "center");
   }
 
+  function previewReason(entry, mediaType, position) {
+    if (entry.error_code) return localizedError({error_code: entry.error_code, message: entry.unavailable_reason}).message;
+    if (entry.duplicate === "active") return tr("已在队列中", "Already in the queue");
+    if (entry.duplicate === "repeated") return tr("本批重复 · 可勾选再次下载", "Repeated · Select to download again");
+    if (entry.duplicate === "saved") return tr("文件已存在 · 可勾选再次下载", "Already saved · Select to download again");
+    if (entry.duplicate === "missing") return tr("未找到历史文件 · 默认勾选", "File not found · Selected by default");
+    if (!entry.selectable) return backendText(entry.unavailable_reason) || tr("不可下载", "Unavailable");
+    return tr("第 {n} 项 · {type}", "Item {n} · {type}", {n: position, type: mediaName(mediaType)});
+  }
+
   function renderCollectionEntries(mediaType) {
     const entries = Array.isArray(pendingPreview && pendingPreview.entries)
       ? pendingPreview.entries
@@ -717,6 +734,8 @@
     collectionPreviewList.innerHTML = visibleEntries.map((entry, index) => {
       const selectable = entry.selectable === true;
       const checked = selectable && collectionSelectedIds.has(entry.id);
+      const title = entry.error_code ? tr("第 {n} 条链接", "Link {n}", {n: entry.input_index})
+        : !entry.title_is_generated && entry.title ? entry.title : tr("第 {n} 项", "Item {n}", {n: entry.position || index + 1});
       const thumbnail = entry.thumbnail
         ? `<img class="collection-thumb" src="${escHtml(entry.thumbnail)}" alt="" loading="lazy">`
         : `<span class="collection-thumb collection-thumb-placeholder">${String(index + 1).padStart(2, "0")}</span>`;
@@ -725,8 +744,8 @@
           <input type="checkbox" class="collection-entry-checkbox" data-entry-id="${escHtml(entry.id)}" data-selectable="${selectable}" ${checked ? "checked" : ""} ${selectable ? "" : "disabled"} onchange="updateCollectionSelection(this)">
           ${thumbnail}
           <span class="collection-entry-copy">
-            <span class="collection-entry-title">${escHtml(!entry.title_is_generated && entry.title ? entry.title : tr("第 {n} 项", "Item {n}", {n: entry.position || index + 1}))}</span>
-            <span class="collection-entry-meta">${selectable ? tr("第 {n} 项 · {type}", "Item {n} · {type}", {n: entry.position || index + 1, type: mediaName(mediaType)}) : escHtml(backendText(entry.unavailable_reason) || tr("不可下载", "Unavailable"))}</span>
+            <span class="collection-entry-title">${escHtml(title)}</span>
+            <span class="collection-entry-meta">${escHtml(previewReason(entry, mediaType, entry.position || index + 1))}</span>
           </span>
         </label>`;
     }).join("");
@@ -744,12 +763,12 @@
   }
 
   function selectedEntryIds() {
-    return Array.from(collectionSelectedIds);
+    return (pendingPreview?.entries || []).filter(entry => collectionSelectedIds.has(entry.id)).map(entry => entry.id);
   }
 
   function toggleCollectionSelectAll() {
     collectionSelectedIds = collectionSelectAll.checked
-      ? new Set(selectableEntryIds(pendingPreview))
+      ? new Set(selectableEntryIds(pendingPreview, true))
       : new Set();
     updateCollectionSelection();
   }
@@ -783,7 +802,8 @@
     collectionSelectAllLabel.textContent = selectableCount > 100 ? tr("选择前 100 项", "Select first 100") : tr("全选", "Select all");
     const truncationNote = pendingPreview && pendingPreview.truncated
       ? tr(" · 预览仅展示前 1000 项，请拆分链接后继续选择", " · Preview shows the first 1,000 items only. Split your links to select more.")
-      : "";
+      : pendingPreview?.retry_input_indices?.length
+        ? tr(" · 未解析的链接会保留在输入框", " · Unresolved links stay in the input box") : "";
     setLocalized(collectionPreviewCount, "已选择 {n} 项 · 最多选择 100 项{note}", "{n} selected · Up to 100 items{note}", {n: selected.length, note: truncationNote});
     collectionSubmitButton.disabled = selected.length === 0 || selected.length > 100;
     if (selected.length > 0) clearNotice(collectionNotice);
@@ -887,8 +907,12 @@
       createdAt: Date.now() / 1000,
       needsUpdate: true,
     });
-    // The links now live in the task list, so the box is ready for the next batch.
-    control.textarea.value = "";
+    if (control.textarea.value === settings.source) {
+      const retry = settings.inputs.filter((_, i) => preview.retry_input_indices?.includes(i + 1));
+      control.textarea.value = retry.join("\n");
+      if (retry.length) showNotice(control.notice, () => tr(
+        "已保留 {n} 条链接供重试。", "Kept {n} link(s) for retry.", {n: retry.length}), {tone: "info"});
+    }
     updateUrlCount(mediaType);
     setCardPhase(mediaType, null);
     focusTaskGroup(group);

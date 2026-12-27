@@ -20,9 +20,11 @@ from typing import Optional
 from collection_resolver import (
     CollectionEntry,
     CollectionPreview,
+    input_previews,
     resolve_collection,
 )
 from download_errors import DownloadFailure, format_cli_error
+from download_matches import media_key
 from downloader import (
     AUDIO,
     AUDIO_FORMATS,
@@ -283,12 +285,19 @@ def resolve_cli_tasks(
     inputs: list[str],
     item_selection: str | None = None,
     interactive: bool = False,
+    failed_inputs: list[int] | None = None,
 ) -> list[VideoTask]:
     """解析单条或合集输入；合集由 ``--items`` 或交互输入明确选择。"""
     if not inputs:
         raise ValueError("至少需要提供一个链接")
 
-    previews = [resolve_collection(value) for value in inputs]
+    previews = []
+    for index, preview, error in input_previews(inputs, resolve_collection):
+        if error:
+            print(f"❌ 输入 {index}：{format_cli_error(error)}")
+            if failed_inputs is not None:
+                failed_inputs.append(index)
+        previews.append(preview)
     numbered_entries: list[tuple[str, CollectionEntry]] = []
     for preview in previews:
         for entry in preview.entries:
@@ -322,9 +331,15 @@ def resolve_cli_tasks(
 
     by_id = {entry_id: entry for entry_id, entry in numbered_entries}
     tasks: list[VideoTask] = []
+    seen = set()
     for entry_id in selected_ids:
         entry = by_id[entry_id]
         if entry.url:
+            key = media_key(entry.platform, entry.url, entry.carousel_index)
+            if key in seen:
+                print(f"跳过重复条目 {entry_id}")
+                continue
+            seen.add(key)
             tasks.append((entry.platform, entry.url))
     return tasks
 
@@ -569,6 +584,7 @@ def main() -> int:
 
     subtitle_options = {}
     command_line_mode = len(sys.argv) > 1
+    failed_inputs = []
     if command_line_mode:
         try:
             filtered_args, subtitle_options = split_subtitle_flags(sys.argv[1:])
@@ -587,6 +603,7 @@ def main() -> int:
                 url_args,
                 item_selection=item_selection,
                 interactive=False,
+                failed_inputs=failed_inputs,
             )
         except DownloadFailure as error:
             print(f"❌ {format_cli_error(error)}")
@@ -607,7 +624,7 @@ def main() -> int:
             speed_mode = choose_speed_mode()
             output_dir = choose_download_location(prepared=True)
             inputs = get_inputs_from_user(media_type=media_type)
-            tasks = resolve_cli_tasks(inputs, interactive=True)
+            tasks = resolve_cli_tasks(inputs, interactive=True, failed_inputs=failed_inputs)
         except DownloadFailure as error:
             print(f"\n❌ {format_cli_error(error)}")
             return 1
@@ -646,6 +663,9 @@ def main() -> int:
         **({"subtitle_options": subtitle_options} if subtitle_options else {}),
     )
     print_summary(results, media_type=media_type, output_dir=output_dir)
+    if failed_inputs:
+        print("以下输入解析失败，请单独重试：" + ", ".join(map(str, failed_inputs)))
+        return 1
     return 1 if any(result is None for _, result in results) else 0
 
 

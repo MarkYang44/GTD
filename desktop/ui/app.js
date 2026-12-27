@@ -13,6 +13,7 @@ import * as composer from "./composer.js";
 import { initDownloads, renderDownloads, setScope } from "./downloads.js";
 import { batchLabel, initBatches, renderBatches, selectBatch } from "./batches.js";
 import { initSettings, renderSettings } from "./settings.js";
+import { initSupport, diagnose } from "./support.js";
 
 const VIEWS = ["downloads", "batches", "settings"];
 const SHORTCUT_SCOPES = ["all", "active", "queued", "attention", "completed"];
@@ -131,6 +132,7 @@ const shared = {
     onOpenLink: url => openSource(url, view),
     onCopy: copyValue,
     onFix: fix,
+    onDiagnose: diagnose,
     onDismiss: dismissTasks,
     isDismissed: key => state.dismissed.has(key),
     onGoToBatch: id => {
@@ -338,6 +340,7 @@ $("reconnect").addEventListener("click", () => service.boot());
 initDownloads(shared);
 initBatches(shared);
 initSettings();
+initSupport();
 onRender(render);
 
 document.documentElement.dataset.platform = /Windows/.test(navigator.userAgent) ? "windows" : isMac ? "mac" : "other";

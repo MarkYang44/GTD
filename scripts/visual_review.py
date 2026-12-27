@@ -13,10 +13,11 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests/browser")]
 from scripts.design_tokens import sync
-from test_desktop_workspace import BRIDGE, BULK_BRIDGE, RICH_BRIDGE, DesktopWorkspaceTest
+from test_desktop_workspace import BRIDGE, BULK_BRIDGE, RICH_BRIDGE, MIXED_PREVIEW, SUPPORT_BRIDGE, DesktopWorkspaceTest
 
 SIZES = {"desktop": (1440, 900), "tablet": (768, 1024), "mobile": (390, 844)}
 VARIANTS = [("light", "zh"), ("dark", "en")]
+APP_VERSION = json.loads((ROOT / "desktop/src-tauri/tauri.conf.json").read_text(encoding="utf-8"))["version"]
 
 
 def serve(route, client):
@@ -42,6 +43,28 @@ def desktop_scene(page, scene):
     page.locator("#status-dot[data-connection=ready]").wait_for()
     if scene == "empty":
         page.locator(".hero-empty").wait_for()
+        return
+    if scene == "mixed":
+        page.evaluate("value => {window.previewResult = value}", MIXED_PREVIEW)
+        page.locator("#composer-links").fill("\n".join(f"https://youtu.be/link{i}" for i in range(6)))
+        page.locator("#composer-submit").click()
+        page.locator("#collection[open]").wait_for()
+        return
+    if scene in ("updates", "offline", "about"):
+        page.locator('.sidebar button[data-view="settings"]').click()
+        if scene == "about":
+            page.locator("#settings-about").evaluate("el => el.scrollIntoView({block:'center'})")
+            return
+        if scene == "offline":
+            page.evaluate("""window.releases = {app:{current:'0.2.7',status:'limited'},
+                engine:{current:'2026.12.12',status:'offline'}}""")
+        page.locator("#check-updates").click()
+        page.locator("#support-body .callout").first.wait_for()
+        return
+    if scene == "diagnostics":
+        page.locator('.task-row[data-tone="failed"] .task-main').first.click()
+        page.locator('[data-focus-key="diagnose"]:visible').first.click()
+        page.locator(".report-list").wait_for()
         return
     if scene in ("cookies", "recheck"):
         page.evaluate("""window.cookieChecks = [
@@ -107,13 +130,22 @@ def render(browser, client, output, size, theme, lang, scene, path):
             page.add_init_script(f"localStorage.gtd_language_v1='{lang}'; localStorage.gtd_theme_v1='{theme}'")
             page.goto("https://web.test" + path)
             page.locator("main").first.wait_for()
+            if scene == "webmixed":
+                page.route("**/api/preview", lambda route: route.fulfill(json=MIXED_PREVIEW))
+                page.locator("#videoUrls").fill("\n".join(f"https://youtu.be/link{i}" for i in range(6)))
+                page.locator("#videoDownloadButton").click()
+                page.locator("#collectionPreviewList").wait_for()
+                page.locator("#collectionPreview").evaluate("el => el.scrollIntoView({block:'start',behavior:'instant'})")
         else:
-            bridge = BRIDGE if scene in ("empty", "file", "collection", "cookies", "recheck") else RICH_BRIDGE
+            bridge = BRIDGE if scene in ("empty", "file", "collection", "cookies", "recheck", "mixed", "about", "updates", "offline") else RICH_BRIDGE
+            if scene in ("updates", "offline", "diagnostics"):
+                bridge += SUPPORT_BRIDGE
             if scene == "replacement":
                 bridge = BRIDGE.replace("cookies: {youtube: false}", "cookies: {youtube: true}")
             elif scene == "bulk":
                 bridge = BULK_BRIDGE
             bridge = bridge.replace("theme: 'dark', language: 'en'", f"theme: '{theme}', language: '{lang}'")
+            bridge = bridge.replace("'9.8.7'", f"'{APP_VERSION}'")
             bridge = bridge.replace("Running clip", "Studio • 旅途记录 — 4K / Episode 01")
             bridge = bridge.replace("Locked clip", "Winter field recording · " + "long-title-" * 9)
             bridge = bridge.replace("/media/Music", "/Volumes/Archive/Field recordings/旅行素材/Recordings")
@@ -166,8 +198,9 @@ def main():
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     scenes = dict.fromkeys(["cookies", "recheck", "replacement", "bulk", "empty", "downloads", "folders",
-                            "details", "selection", "file", "batches", "settings", "collection"])
-    scenes.update(web="/", extract="/extract-audio")
+                            "details", "selection", "file", "batches", "settings", "collection", "mixed",
+                            "diagnostics", "updates", "offline", "about"])
+    scenes.update(web="/", extract="/extract-audio", webmixed="/")
     for i, path in enumerate(args.web_path):
         if not path.startswith("/") or path.startswith("//"):
             parser.error("Expected a local route")

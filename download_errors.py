@@ -140,6 +140,16 @@ def classify_download_error(
             False,
             detail,
         )
+    if any(marker in message for marker in (
+        "video is unavailable", "video unavailable", "video has been removed", "removed by the uploader"
+    )):
+        return _info(
+            "SOURCE_UNAVAILABLE",
+            "源站已下架或暂时无法提供该视频",
+            "请在浏览器确认视频仍可播放，或更换链接",
+            False,
+            detail,
+        )
     if "requested format" in message or "no audio" in message:
         return _info(
             "FORMAT_UNAVAILABLE",

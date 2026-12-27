@@ -26,6 +26,7 @@ from werkzeug.serving import ThreadedWSGIServer
 from app import create_app
 from download_errors import DownloadFailure, public_error
 from desktop_cookie_check import check_session
+from desktop_support import check_updates, diagnostics
 from media_sources import PLATFORM_NAMES, detect_collection_platform, detect_platform
 from output_files import ensure_downloads_dir, prepare_output_dir
 from task_control import TaskSeed
@@ -170,6 +171,7 @@ def create_desktop_app(data_dir: Path, download_dir: Path, token: str):
             return _error("ACCESS_DENIED", "Forbidden", 403)
         if request.endpoint not in DOWNLOAD_ROUTES and request.endpoint not in {
             "desktop_settings", "desktop_cookies", "desktop_cookie_check", "desktop_extract", "desktop_batch_action",
+            "desktop_updates", "desktop_diagnostics",
         }:
             return _error("UNKNOWN_ROUTE", "Not found", 404)
 
@@ -183,6 +185,29 @@ def create_desktop_app(data_dir: Path, download_dir: Path, token: str):
             return _error("INVALID_SETTINGS", str(error))
         except OSError:
             return _error("SETTINGS_WRITE_FAILED", "无法保存设置 / Could not save settings.", 507)
+
+    @application.post("/api/desktop/updates")
+    def desktop_updates():
+        if request.get_json(silent=True) != {}:
+            return _error("INVALID_REQUEST", "No parameters expected.")
+        return jsonify(check_updates())
+
+    @application.post("/api/desktop/diagnostics")
+    def desktop_diagnostics():
+        body = request.get_json(silent=True)
+        if body == {}:
+            folder = settings.snapshot()["download_dir"] or settings.default_dir
+            return jsonify(diagnostics(folder))
+        if not isinstance(body, dict) or body.keys() != {"batch_id", "task_id"} or not all(
+            isinstance(value, str) and re.fullmatch(r"[0-9a-f]{32}", value) for value in body.values()
+        ):
+            return _error("INVALID_REQUEST", "Invalid task reference.")
+        try:
+            batch = get_runtime(application).task_manager.snapshot(body["batch_id"])
+            task = next(item for item in batch["tasks"] if item["id"] == body["task_id"])
+        except (KeyError, StopIteration):
+            return _error("TASK_NOT_FOUND", "任务不存在 / Task not found.", 404)
+        return jsonify(diagnostics(batch["download_dir"] or settings.default_dir, task))
 
     def saved_session(platform):
         path = settings.cookie_path(platform)

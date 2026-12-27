@@ -116,6 +116,25 @@ async fn smoke_test(connection: Connection, runtime: &Path, root: &Path) -> Resu
     if capabilities["default_download_dir"].as_str().is_none() {
         return Err("Backend did not report a download folder.".into());
     }
+    let diagnostics = connection
+        .api("/api/desktop/diagnostics", Some(json!({})))
+        .await?;
+    if diagnostics["current"] != env!("CARGO_PKG_VERSION")
+        || diagnostics["engine"].as_str().is_none()
+        || diagnostics["folder"]["status"] == "blocked"
+    {
+        return Err("Desktop diagnostics could not verify the runtime or output folder.".into());
+    }
+    if !cfg!(debug_assertions) {
+        for tool in ["ffmpeg", "ffprobe", "node", "aria2c"] {
+            if diagnostics["tools"][tool].as_str().is_none() {
+                return Err(format!("Packaged {tool} did not report its version."));
+            }
+        }
+        if diagnostics["ejs"].as_str().is_none() {
+            return Err("Packaged yt-dlp-ejs is unavailable.".into());
+        }
+    }
     // Exercise the packaged preflight without network access or the user's sessions.
     let expired = root.join("过期 cookies.txt");
     std::fs::write(

@@ -19,6 +19,7 @@ from download_errors import (
     classify_download_error,
     public_error,
 )
+from download_matches import ActiveDownload, media_key, same_output
 from download_logging import (
     get_download_logger,
     log_download_event,
@@ -61,6 +62,7 @@ class TaskSeed:
     url: str
     title: str | None = None
     position: int | None = None
+    carousel_index: int | None = None
 
 
 class TaskManager:
@@ -123,6 +125,8 @@ class TaskManager:
         speed_mode: str,
         download_dir: str | None = None,
         subtitle_options: dict | None = None,
+        *,
+        guard_active: bool = False,
     ) -> dict[str, object]:
         subtitle_options = normalize_subtitle_options(subtitle_options, media_type)
         if not isinstance(entries, list) or not entries:
@@ -140,6 +144,10 @@ class TaskManager:
         resolved_download_dir = str(prepared_dir)
 
         with self._lock:
+            if guard_active:
+                active = self._matches_locked(media_type, audio_format, subtitle_options, active_only=True)
+                if any(media_key(seed.platform, seed.url, seed.carousel_index) in active for seed in entries):
+                    raise ActiveDownload("已有相同任务正在处理，请重新预览")
             batch_id = uuid.uuid4().hex
             tasks: list[TaskState] = []
             for index, entry in enumerate(entries, start=1):
@@ -189,6 +197,26 @@ class TaskManager:
                 self._submit_locked(batch_id, task)
             self._prune_locked()
             return self._public_batch(batch)
+
+    def _matches_locked(self, media_type, audio_format, subtitles, *, active_only=False):
+        matches = {}
+        for batch in self._batches.values():
+            for task in batch["tasks"]:
+                if task["platform"] == "local" or not same_output(task, media_type, audio_format, subtitles):
+                    continue
+                if task["status"] not in self.TERMINAL_STATES:
+                    path = None
+                elif not active_only and task["status"] == "completed":
+                    path = (task.get("result") or {}).get("filepath") or ""
+                else:
+                    continue
+                key = media_key(task["platform"], task["url"], task.get("carousel_index"))
+                matches.setdefault(key, []).append(path)
+        return matches
+
+    def download_matches(self, media_type, audio_format, subtitles):
+        with self._lock:
+            return self._matches_locked(media_type, audio_format, subtitles)
 
     def list_batches(self) -> list[dict[str, object]]:
         """Newest-first summaries without task payloads."""
@@ -327,6 +355,7 @@ class TaskManager:
                 str(source["url"]),
                 source.get("title"),
                 source.get("position"),
+                source.get("carousel_index"),
             )
             task = self._new_task(
                 seed,
@@ -394,6 +423,7 @@ class TaskManager:
             "url": seed.url,
             "title": seed.title,
             "position": seed.position,
+            "carousel_index": seed.carousel_index,
             "media_type": media_type,
             "audio_format": audio_format,
             "speed_mode": speed_mode,

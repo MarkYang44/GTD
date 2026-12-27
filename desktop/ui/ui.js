@@ -255,7 +255,8 @@ export async function copyText(text) {
   const proxy = element("textarea", "clipboard-proxy");
   proxy.value = text;
   proxy.setAttribute("readonly", "");
-  document.body.append(proxy);
+  // The rest of the document is inert while a modal report is open.
+  (document.querySelector("dialog[open]") || document.body).append(proxy);
   proxy.select();
   let copied = false;
   try {

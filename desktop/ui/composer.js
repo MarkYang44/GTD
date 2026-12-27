@@ -67,15 +67,19 @@ function collectOptions() {
 }
 
 // New tasks should be visible right away: leave scopes that would filter them out.
-function afterAdd(response, source) {
+function afterAdd(response, source, retryIndices = []) {
+  let retained = 0;
   if (source != null && field.value === source) {
-    field.value = "";
+    const retry = readLinks().filter((_, i) => retryIndices.includes(i + 1));
+    field.value = retry.join("\n");
+    retained = retry.length;
     autogrow();
   }
   update(s => {
     if (!["all", "active", "queued"].includes(s.downloads.scope)) s.downloads.scope = "all";
   });
-  toast(t("added", { count: response.task_count }), { dismissLabel: t("dismiss") });
+  const message = t("added", { count: response.task_count }) + (retained ? " " + t("linksRetained", { count: retained }) : "");
+  toast(message, { dismissLabel: t("dismiss") });
   render();
 }
 
@@ -105,10 +109,11 @@ async function submit() {
     if (!await checkCookies({ inputs })) return;
     local.checking = false;
     render();
-    const result = await previewLinks(inputs);
+    const result = await previewLinks(inputs, request);
     const selectable = result.entries.filter(entry => entry.selectable).slice(0, MAX_SELECTED).map(entry => entry.id);
     if (result.requires_selection) {
-      openCollection({ result, options: request, returnFocus: field, onAdded: response => afterAdd(response, source) });
+      openCollection({ result, options: request, returnFocus: field,
+        onAdded: response => afterAdd(response, source, result.retry_input_indices) });
     } else if (selectable.length) {
       afterAdd(await startDownload(request, result.preview_id, selectable), source);
     } else {

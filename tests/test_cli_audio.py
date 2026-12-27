@@ -9,9 +9,29 @@ from unittest.mock import patch
 import downloader
 import main as cli_main
 from collection_resolver import CollectionEntry, CollectionPreview
+from download_errors import DownloadFailure, classify_download_error
 
 
 class CliAudioModeTests(unittest.TestCase):
+    def test_partial_inputs_continue_skip_aliases_and_return_nonzero(self):
+        link = "https://youtu.be/abc00000001"
+        alias = "https://www.youtube.com/watch?v=abc00000001"
+        bad = "https://youtu.be/abc00000002"
+        error = DownloadFailure(classify_download_error(TimeoutError("timeout private-name")))
+        entry = CollectionEntry("1", "Sample", "youtube", link, 1, None, True, None)
+        preview = CollectionPreview("preview", "Sample", "youtube", (entry,), True)
+        log = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(sys, "argv", ["main.py", "--output-dir", directory, bad, link, alias]), \
+             patch("main.resolve_collection", side_effect=[error, preview]), \
+             patch("main.download_tasks", return_value=[]) as download, \
+             patch("main.print_summary"), contextlib.redirect_stdout(log):
+            self.assertEqual(cli_main.main(), 1)
+        self.assertEqual(download.call_args.args[0], [("youtube", link)])
+        self.assertIn("NETWORK_TIMEOUT", log.getvalue())
+        self.assertIn("跳过重复条目 3", log.getvalue())
+        self.assertNotIn("private-name", log.getvalue())
+
     def test_cli_source_uses_gtd_public_identity(self):
         source = Path("main.py").read_text(encoding="utf-8")
 
