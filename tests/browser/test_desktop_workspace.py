@@ -35,7 +35,10 @@ BRIDGE = r"""
       case '/api/desktop/settings':
         Object.assign(settings, args.body);
         return structuredClone(settings);
+      case '/api/desktop/cookie-check':
+        return {checks: structuredClone(window.cookieChecks || [])};
       case '/api/desktop/cookies':
+        if (args.body.validate && window.rejectImport) return {rejected: window.rejectImport};
         if (String(args.body.path).includes('broken')) {
           throw JSON.stringify({error_code: 'INVALID_COOKIES', message: '需要 Netscape 格式 / Choose a Netscape cookies file.'});
         }
@@ -126,6 +129,7 @@ RICH_BRIDGE = r"""
     if (args.path === '/api/desktop/settings') {
       return {download_dir: '', default_download_dir: '/media/GTD', theme: 'dark', language: 'en', cookies: {youtube: true}};
     }
+    if (args.path === '/api/desktop/cookie-check') return {checks: structuredClone(window.cookieChecks || [])};
     if (args.path === '/api/capabilities') return {aria2c_available: false, default_download_dir: '/media/GTD'};
     if (args.path === '/api/batches') return {batches: batches.map(summary)};
     if (args.path.startsWith('/api/batch/')) {
@@ -179,6 +183,56 @@ class DesktopWorkspaceTest(unittest.TestCase):
 
     def call_body(self, path, page=None):
         return (page or self.page).evaluate("(path) => window.calls.findLast(call => call.args.path === path).args.body", path)
+
+    def test_cookie_check_before_preview_and_validated_replacement(self):
+        page = self.page
+        link = "https://youtube.com/playlist?list=demo"
+        page.evaluate("window.cookieChecks = [{platform:'youtube',status:'expired'}]")
+        field = page.locator("#composer-links")
+        field.fill(link)
+        field.press("Enter")
+        dialog = page.locator("#cookie-check")
+        expect(dialog).to_contain_text("expired")
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_hidden()
+        expect(field).to_have_value(link)
+        self.assertFalse(page.evaluate("calls.some(c => c.args.path === '/api/preview')"))
+        page.locator("#composer-submit").click()
+        page.evaluate("window.rejectImport = 'signed_out'")
+        replace = dialog.get_by_role("button", name="Replace YouTube cookies")
+        replace.click()
+        expect(dialog).to_contain_text("File not saved")
+        self.assertTrue(self.call_body("/api/desktop/cookies")["validate"])
+        page.evaluate("window.rejectImport = null")
+        replace.click()
+        expect(page.locator("#collection")).to_be_visible()
+        self.assertEqual(self.call_body("/api/preview"), {"inputs": [link]})
+
+    def test_guest_continue_prompts_once_and_rechecks_next_link(self):
+        page = self.page
+        page.evaluate("window.cookieChecks = [{platform:'youtube',status:'missing'}]")
+        field = page.locator("#composer-links")
+        field.fill("https://youtu.be/abcdefghijk")
+        field.press("Enter")
+        page.get_by_role("button", name="Continue anyway").click()
+        expect(page.locator("#downloads-list").get_by_text("Sample video")).to_be_visible()
+        field.fill("https://youtube.com/playlist?list=demo")
+        field.press("Enter")
+        expect(page.locator("#collection")).to_be_visible()
+        self.assertEqual(page.evaluate("calls.filter(c=>c.args.path==='/api/desktop/cookie-check').length"), 2)
+
+    def test_retry_waits_for_cookie_recheck(self):
+        page = self.open(RICH_BRIDGE)
+        page.evaluate("window.cookieChecks = [{platform:'youtube',status:'unknown'}]")
+        page.get_by_role("checkbox", name="Select Locked clip").check(force=True)
+        page.get_by_role("button", name="Retry (1)").click()
+        dialog = page.locator("#cookie-check")
+        expect(dialog).to_contain_text("may still work")
+        self.assertFalse(page.evaluate("calls.some(c=>c.args.path==='/api/desktop/batch-action')"))
+        self.assertEqual(self.call_body("/api/desktop/cookie-check", page), {"platforms": ["youtube"]})
+        page.evaluate("window.cookieChecks[0].status = 'valid'")
+        dialog.get_by_role("button", name="Check YouTube again").click()
+        expect(page.get_by_text("Retrying 1 task.")).to_be_visible()
 
     def test_collection_submission_and_bulk_cancellation(self):
         page = self.page

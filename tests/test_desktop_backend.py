@@ -60,6 +60,88 @@ class DesktopBackendTests(unittest.TestCase):
         self.assertEqual(recreated.test_client().get(path, headers=self.auth).json["download_dir"], str(target))
         self.assertEqual(response.json["theme"], "light")
 
+    def test_cookie_check_is_private_and_only_accepts_links_or_known_platforms(self):
+        path = "/api/desktop/cookie-check"
+        self.assertEqual(self.client.post(path, json={"platforms": ["youtube"]}).status_code, 403)
+        for data in (None, {}, {"inputs": [None]}, {"inputs": ["a"] * 21}, {"platforms": []},
+                     {"platforms": ["https://example.org/"]}, {"inputs": ["a"], "platforms": ["youtube"]}):
+            self.assertEqual(self.client.post(path, headers=self.auth, json=data).status_code, 400)
+
+    @patch("desktop_cookie_check.requests.get")
+    def test_cookie_check_filters_domains_paths_and_duplicate_platforms(self, get):
+        cookies = self.data / "cookies"
+        (cookies / "youtube_cookies.txt").write_text(
+            "# Netscape HTTP Cookie File\n"
+            "#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tactive\n"
+            ".youtube.com\tTRUE\t/private\tTRUE\t0\tSID\twrong-path\n"
+            ".youtube.com\tTRUE\t/\tTRUE\t1\tSAPISID\told\n"
+            ".youtube.com.evil.org\tTRUE\t/\tTRUE\t0\tSID\twrong-site\n"
+            ".youtube.com\tTRUE\t/\tTRUE\t0\tSSID\tbad;other=1\n"
+            ".youtube.com\tTRUE\t/\tTRUE\t0\tother\tunrelated\n")
+        (cookies / "instagram_cookies.txt").write_text(
+            "# HTTP Cookie File\n.instagram.com\tTRUE\t/\tTRUE\t1\tsessionid\told\n")
+        get.return_value.status_code = 200
+        get.return_value.content = b'{"LOGGED_IN":true}'
+        response = self.client.post("/api/desktop/cookie-check", headers=self.auth, json={"inputs": [
+            "Watch https://youtu.be/abcdefghijk", "https://www.youtube.com/playlist?list=demo",
+            "https://instagram.com/reel/demo", "https://b23.tv/demo", "https://example.org",
+        ]})
+        self.assertEqual(response.json, {"checks": [
+            {"platform": "youtube", "status": "valid"}, {"platform": "instagram", "status": "expired"},
+            {"platform": "bilibili", "status": "missing"},
+        ]})
+        get.assert_called_once_with("https://www.youtube.com/", headers={}, cookies={"SID": "active"},
+                                    allow_redirects=False, timeout=4)
+
+    @patch("desktop_cookie_check.requests.get")
+    def test_cookie_check_distinguishes_signed_out_from_inconclusive(self, get):
+        from desktop_cookie_check import requests
+        path = "/api/desktop/cookie-check"
+        for service, key in [("bilibili", "SESSDATA"), ("instagram", "sessionid"), ("youtube", "SID")]:
+            (self.data / "cookies" / f"{service}_cookies.txt").write_text(
+                f"# Netscape HTTP Cookie File\n.{service}.com\tTRUE\t/\tTRUE\t\t{key}\tlocal\n")
+        for name, code, data, expected in [
+            ("bilibili", 200, {"code": 0, "data": {"isLogin": True}}, "valid"),
+            ("bilibili", 200, {"code": -101}, "signed_out"),
+            ("bilibili", 200, {"code": -412}, "unknown"),
+            ("instagram", 200, {"user": {"pk": 12}, "status": "ok"}, "valid"),
+            ("instagram", 302, {"location": "https://www.instagram.com/accounts/login/?next=/"}, "signed_out"),
+            ("instagram", 302, {"location": "https://other.test/accounts/login/"}, "unknown"),
+            ("instagram", 403, {"message": "login_required"}, "signed_out"),
+            ("instagram", 403, {"message": "challenge_required"}, "unknown"),
+            ("youtube", 200, b'{"LOGGED_IN": false}', "signed_out"),
+            ("youtube", 200, b'consent', "unknown"),
+            ("youtube", 429, b'{"LOGGED_IN":false}', "unknown"),
+        ]:
+            with self.subTest(name=name, code=code, data=data):
+                get.return_value.status_code = code
+                get.return_value.content = get.return_value.headers = get.return_value.json.return_value = data
+                self.assertEqual(self.client.post(path, headers=self.auth, json={"platforms": [name]}).json,
+                                 {"checks": [{"platform": name, "status": expected}]})
+        get.side_effect = requests.RequestsError("never expose this")
+        self.assertEqual(self.client.post(path, headers=self.auth, json={"platforms": ["youtube"]}).json,
+                         {"checks": [{"platform": "youtube", "status": "unknown"}]})
+
+    @patch("desktop_cookie_check.requests.get")
+    def test_validated_import_preserves_previous_file_until_confirmed(self, get):
+        target = self.data / "cookies" / "youtube_cookies.txt"
+        target.write_text("original")
+        candidate = self.root / "校验.txt"
+        body = {"platform": "youtube", "path": str(candidate), "validate": True}
+        def submit():
+            return self.client.post("/api/desktop/cookies", headers=self.auth, json=body).json
+        candidate.write_text("# HTTP Cookie File\n.bilibili.com\tTRUE\t/\tTRUE\t0\tSESSDATA\tother\n")
+        self.assertEqual(submit(), {"rejected": "invalid"})
+        get.assert_not_called()
+        candidate.write_text("# HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tnew\n")
+        get.return_value.status_code = 200
+        get.return_value.content = b'{"LOGGED_IN":false}'
+        self.assertEqual(submit(), {"rejected": "signed_out"})
+        self.assertEqual(target.read_text(), "original")
+        get.return_value.content = b'{"LOGGED_IN":true}'
+        self.assertTrue(submit()["cookies"]["youtube"])
+        self.assertEqual(target.read_text(), candidate.read_text())
+
     def test_cookie_import_validates_and_keeps_private_copy(self):
         path = "/api/desktop/cookies"
         cookie = self.root / "导出 cookies.txt"

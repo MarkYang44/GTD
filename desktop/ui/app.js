@@ -4,6 +4,7 @@ import { formatError } from "./strings.js";
 import { $, copyText, flash, isMac, setText, shortcutLabel, toast } from "./ui.js";
 import { closeMenu, isMenuOpen } from "./menu.js";
 import { taskKey } from "./tasks.js";
+import { checkCookies } from "./cookie-check.js";
 import * as service from "./service.js";
 import { SCOPES, flush, onRender, state, t, update } from "./store.js";
 import { notice, showError } from "./feedback.js";
@@ -16,7 +17,7 @@ import { initSettings, renderSettings } from "./settings.js";
 const VIEWS = ["downloads", "batches", "settings"];
 const SHORTCUT_SCOPES = ["all", "active", "queued", "attention", "completed"];
 const select = selector => document.querySelectorAll(selector);
-const dialogOpen = () => $("collection").open;
+const dialogOpen = () => Boolean(document.querySelector("dialog[open]"));
 // Only text entry keeps Escape and paste for itself; checkboxes and radios do not.
 const isEditable = node => Boolean(node?.closest?.("textarea, select, [contenteditable='true'], input:not([type=checkbox], [type=radio], [type=button])"));
 
@@ -28,6 +29,18 @@ async function operate(action, tasks, view) {
   if (state.busy || !tasks.length) return;
   notice(view, "");
   try {
+    if (action !== "cancel") {
+      const platforms = [...new Set(tasks.map(task => task.platform).filter(p => p && p !== "local"))];
+      if (platforms.length) {
+        const timer = setTimeout(() => notice(view, t("sessionChecking"), "info"), 250);
+        try {
+          if (!await checkCookies({ platforms })) return;
+        } finally {
+          clearTimeout(timer);
+          notice(view, "");
+        }
+      }
+    }
     const { succeeded, errors } = await service.runAction(action, tasks);
     const failed = new Set(errors.map(error => `${error.batch_id}/${error.task_id}`));
     update(s => {

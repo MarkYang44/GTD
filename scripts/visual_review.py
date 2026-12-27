@@ -43,6 +43,14 @@ def desktop_scene(page, scene):
     if scene == "empty":
         page.locator(".hero-empty").wait_for()
         return
+    if scene == "cookies":
+        page.evaluate("""window.cookieChecks = [
+            {platform:'youtube', status:'expired'}, {platform:'instagram', status:'unknown'},
+            {platform:'bilibili', status:'missing'}]""")
+        page.locator("#composer-links").fill("https://youtu.be/abcdefghijk\nhttps://instagram.com/p/demo/\nhttps://b23.tv/demo")
+        page.locator("#composer-submit").click()
+        page.locator("#cookie-check[open]").wait_for()
+        return
     if scene == "file":
         page.locator("#composer-from-file").click()
         page.locator("#composer-file").wait_for()
@@ -85,7 +93,7 @@ def render(browser, client, output, size, theme, lang, scene, path):
             page.goto("https://web.test" + path)
             page.locator("main").first.wait_for()
         else:
-            bridge = BRIDGE if scene in ("empty", "file", "collection") else RICH_BRIDGE
+            bridge = BRIDGE if scene in ("empty", "file", "collection", "cookies") else RICH_BRIDGE
             bridge = bridge.replace("theme: 'dark', language: 'en'", f"theme: '{theme}', language: '{lang}'")
             bridge = bridge.replace("Running clip", "Studio • 旅途记录 — 4K / Episode 01")
             bridge = bridge.replace("Locked clip", "Winter field recording · " + "long-title-" * 9)
@@ -138,7 +146,7 @@ def main():
         parser.error("Regenerate design tokens with --fix before reviewing")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    scenes = dict.fromkeys(["empty", "downloads", "folders", "details", "selection", "file", "batches", "settings", "collection"])
+    scenes = dict.fromkeys(["cookies", "empty", "downloads", "folders", "details", "selection", "file", "batches", "settings", "collection"])
     scenes.update(web="/", extract="/extract-audio")
     for i, path in enumerate(args.web_path):
         if not path.startswith("/") or path.startswith("//"):

@@ -56,7 +56,9 @@ fn allowed(path: &str, post: bool) -> bool {
     }
     match (post, path.split('/').collect::<Vec<_>>().as_slice()) {
         (_, ["", "api", "desktop", "settings"]) => true,
-        (true, ["", "api", "desktop", "cookies" | "extract" | "batch-action"]) => true,
+        (true, ["", "api", "desktop", "cookies" | "cookie-check" | "extract" | "batch-action"]) => {
+            true
+        }
         (true, ["", "api", "preview" | "download"]) => true,
         (false, ["", "api", "capabilities" | "batches"]) => true,
         (false, ["", "api", "batch", batch]) => id(batch),
@@ -318,6 +320,8 @@ mod tests {
         let id = "37a9154304876b0bfefcfbc406021da7";
         assert!(allowed("/api/desktop/settings", false));
         assert!(allowed("/api/desktop/settings", true));
+        assert!(allowed("/api/desktop/cookie-check", true));
+        assert!(!allowed("/api/desktop/cookie-check", false));
         assert!(allowed(&format!("/api/batch/{id}/task/{id}/cancel"), true));
         for path in [
             "//127.0.0.1",

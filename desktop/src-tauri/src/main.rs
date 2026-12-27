@@ -116,6 +116,28 @@ async fn smoke_test(connection: Connection, runtime: &Path, root: &Path) -> Resu
     if capabilities["default_download_dir"].as_str().is_none() {
         return Err("Backend did not report a download folder.".into());
     }
+    // Exercise the packaged preflight without network access or the user's sessions.
+    let expired = root.join("过期 cookies.txt");
+    std::fs::write(
+        &expired,
+        "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1\tSID\ttest\n",
+    )
+    .map_err(|e| e.to_string())?;
+    connection
+        .api(
+            "/api/desktop/cookies",
+            Some(json!({"platform":"youtube", "path":expired})),
+        )
+        .await?;
+    let check = connection
+        .api(
+            "/api/desktop/cookie-check",
+            Some(json!({"inputs":["https://youtu.be/example"]})),
+        )
+        .await?;
+    if check["checks"] != json!([{"platform":"youtube", "status":"expired"}]) {
+        return Err("Cookie preflight did not detect an expired session.".into());
+    }
     let input = root.join("媒体 smoke test.mp4");
     let ffmpeg = media_tool(runtime, "ffmpeg");
     #[cfg(debug_assertions)]

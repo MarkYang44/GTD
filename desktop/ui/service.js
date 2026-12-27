@@ -202,11 +202,14 @@ export async function saveSettings(patch) {
   return settings;
 }
 
-export async function setCookies(platform, path) {
-  await api("/api/desktop/cookies", { platform, path });
-  const settings = await api("/api/desktop/settings");
+export async function setCookies(platform, path, validate = false) {
+  const body = validate ? { platform, path, validate } : { platform, path };
+  const settings = await api("/api/desktop/cookies", body);
+  if (settings.rejected) return settings.rejected;
   update(s => applySettings(s, settings));
 }
+
+export const checkSessions = body => api("/api/desktop/cookie-check", body);
 
 export const previewLinks = inputs => api("/api/preview", { inputs });
 

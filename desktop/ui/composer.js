@@ -1,5 +1,6 @@
 // The add bar at the top of Downloads: links (or one local video) plus the options that apply to them.
 // Options persist between launches; a one-off folder choice lasts until the app restarts.
+import { checkCookies } from "./cookie-check.js";
 import { errorParts } from "./strings.js";
 import { $, fillCallout, isMac, setText, toast } from "./ui.js";
 import { toggleMenu } from "./menu.js";
@@ -21,7 +22,7 @@ const options = {
   danmaku: saved.danmaku === true,
   turbo: saved.turbo === true,
 };
-const local = { file: "", folder: "", busy: false, error: null };
+const local = { file: "", folder: "", busy: false, checking: false, error: null };
 const field = $("composer-links");
 
 function setOption(name, value) {
@@ -96,10 +97,14 @@ async function submit() {
   }
   local.error = null;
   local.busy = true;
+  local.checking = true;
   render();
   const source = field.value;
   const request = collectOptions();
   try {
+    if (!await checkCookies({ inputs })) return;
+    local.checking = false;
+    render();
     const result = await previewLinks(inputs);
     const selectable = result.entries.filter(entry => entry.selectable).slice(0, MAX_SELECTED).map(entry => entry.id);
     if (result.requires_selection) {
@@ -112,6 +117,7 @@ async function submit() {
   } catch (error) {
     local.error = errorParts(error, state.language);
   } finally {
+    local.checking = false;
     local.busy = false;
     render();
   }
@@ -333,7 +339,8 @@ export function render() {
 
   const submitButton = $("composer-submit");
   submitButton.disabled = local.busy || !ready || (!extracting && (count === 0 || count > MAX_LINKS));
-  setText(submitButton.querySelector(".button-label"), t(local.busy ? (extracting ? "preparing" : "previewBusy") : extracting ? "startExtract" : "downloadAction"));
+  const busyLabel = local.checking ? "sessionChecking" : extracting ? "preparing" : "previewBusy";
+  setText(submitButton.querySelector(".button-label"), t(local.busy ? busyLabel : extracting ? "startExtract" : "downloadAction"));
   submitButton.dataset.busy = String(local.busy);
 
   const hint = !ready ? t(state.connection === "unavailable" ? "turboOffline" : "starting")

@@ -6,6 +6,7 @@ the lifetime of the application. Stdout is reserved for the readiness frame.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from hmac import compare_digest
 import json
 import logging
@@ -24,7 +25,8 @@ from werkzeug.serving import ThreadedWSGIServer
 
 from app import create_app
 from download_errors import DownloadFailure, public_error
-from media_sources import PLATFORM_NAMES
+from desktop_cookie_check import check_session
+from media_sources import PLATFORM_NAMES, detect_collection_platform, detect_platform
 from output_files import ensure_downloads_dir, prepare_output_dir
 from task_control import TaskSeed
 from web_runtime import get_runtime
@@ -167,7 +169,7 @@ def create_desktop_app(data_dir: Path, download_dir: Path, token: str):
                                       f"Bearer {token}".encode("utf-8"))):
             return _error("ACCESS_DENIED", "Forbidden", 403)
         if request.endpoint not in DOWNLOAD_ROUTES and request.endpoint not in {
-            "desktop_settings", "desktop_cookies", "desktop_extract", "desktop_batch_action",
+            "desktop_settings", "desktop_cookies", "desktop_cookie_check", "desktop_extract", "desktop_batch_action",
         }:
             return _error("UNKNOWN_ROUTE", "Not found", 404)
 
@@ -182,6 +184,38 @@ def create_desktop_app(data_dir: Path, download_dir: Path, token: str):
         except OSError:
             return _error("SETTINGS_WRITE_FAILED", "无法保存设置 / Could not save settings.", 507)
 
+    def saved_session(platform):
+        path = settings.cookie_path(platform)
+        if not path.is_file():
+            path = settings.cookies / "cookies.txt"
+        if not path.is_file():
+            return "missing"
+        try:
+            text = _read_cookie_file(path)
+        except ValueError:
+            return "invalid"
+        except OSError:
+            return "unknown"
+        return check_session(platform, text)
+
+    @application.post("/api/desktop/cookie-check")
+    def desktop_cookie_check():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) not in ({"inputs"}, {"platforms"}):
+            return _error("INVALID_REQUEST", "需要链接或平台 / Expected links or platforms.")
+        items = next(iter(body.values()))
+        if (not isinstance(items, list) or not 1 <= len(items) <= 20
+                or any(not isinstance(item, str) for item in items)):
+            return _error("INVALID_REQUEST", "列表无效 / Invalid list.")
+        if "inputs" in body:
+            items = [detect_platform(item) or detect_collection_platform(item) for item in items]
+        elif any(item not in PLATFORM_NAMES for item in items):
+            return _error("INVALID_REQUEST", "平台无效 / Invalid platform.")
+        platforms = list(dict.fromkeys(filter(None, items)))
+        with ThreadPoolExecutor(max_workers=len(PLATFORM_NAMES)) as pool:
+            statuses = pool.map(saved_session, platforms)
+            return jsonify(checks=[{"platform": p, "status": s} for p, s in zip(platforms, statuses)])
+
     @application.post("/api/desktop/cookies")
     def desktop_cookies():
         body = request.get_json(silent=True)
@@ -191,20 +225,26 @@ def create_desktop_app(data_dir: Path, download_dir: Path, token: str):
         if (not isinstance(platform, str) or platform not in PLATFORM_NAMES
                 or (source is not None and (not isinstance(source, str) or not Path(source).is_absolute()))):
             return _error("INVALID_COOKIES", "请选择平台和文件 / Choose a platform and cookie file.")
-        with settings.lock:
-            target = settings.cookie_path(platform)
-            try:
+        target = settings.cookie_path(platform)
+        try:
+            if source is not None:
+                text = _read_cookie_file(Path(source))
+                if body.get("validate") is True:
+                    status = check_session(platform, text)
+                    if status != "valid":
+                        return jsonify(rejected=status)
+            with settings.lock:
                 if source is None:
                     target.unlink(missing_ok=True)
                 else:
-                    _atomic_write(target, _read_cookie_file(Path(source)))
-            except UnicodeError:
-                return _error("INVALID_COOKIES", "Cookies 文件需要 UTF-8 / Expected a UTF-8 cookies file.")
-            except ValueError as error:
-                return _error("INVALID_COOKIES", str(error))
-            except OSError:
-                return _error("COOKIE_IO_ERROR", "无法读写 Cookies 文件 / Could not read or write the cookies file.", 507)
-            return jsonify(settings.snapshot())
+                    _atomic_write(target, text)
+                return jsonify(settings.snapshot())
+        except UnicodeError:
+            return _error("INVALID_COOKIES", "Cookies 文件需要 UTF-8 / Expected a UTF-8 cookies file.")
+        except ValueError:
+            return _error("INVALID_COOKIES", "请检查 Netscape 文件格式 / Check the Netscape cookie file.")
+        except OSError:
+            return _error("COOKIE_IO_ERROR", "无法读写 Cookies 文件 / Could not read or write the cookies file.", 507)
 
     @application.post("/api/desktop/extract")
     def desktop_extract():
