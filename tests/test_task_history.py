@@ -81,6 +81,108 @@ class TaskHistoryTests(unittest.TestCase):
         runner.assert_called_once()
         release.set()
 
+    def test_pause_reorder_and_resume_across_batches_and_restarts(self):
+        entered, leave = threading.Event(), threading.Event()
+
+        def blocked(url, **kw):
+            entered.set()
+            leave.wait(4)
+            kw["cancel_token"].raise_if_cancelled()
+            self.fail("Pause must cancel the active transfer")
+
+        first = self.manager(blocked, max_workers=1)
+        self.addCleanup(leave.set)
+        entries = [self.create(first, name) for name in ("one", "two", "three", "cancelled")]
+        self.assertTrue(entered.wait(2))
+        keys = [(b["id"], b["tasks"][0]["id"]) for b in entries]
+        self.assertTrue(first.snapshot(keys[1][0])["tasks"][0]["can_move"])
+        first.move(*keys[2], keys[1][1])
+        first.cancel(*keys[-1])
+        first.pause(*keys[0])
+        self.assertTrue(first.snapshot(keys[0][0])["tasks"][0]["pause_requested"])
+        first.pause(*keys[1])
+        with self.assertRaises(ValueError):
+            first.move(*keys[2], keys[1][1])
+        first.suspend()
+        # The sidecar may be terminated before the worker sees its cancellation.
+        from task_history import TaskHistoryStore
+        copied = TaskHistoryStore(self.root / "paused.sqlite3")
+        for saved in self.store.load_batches():
+            copied.save_batch(saved)
+        leave.set()
+        self.assertTrue(first.wait_for_idle())
+        self.assertEqual(first.snapshot(keys[0][0])["tasks"][0]["attempts"][0]["status"], "paused")
+        received = []
+        restored = TaskManager(lambda url, **kw: received.append(url) or {"filepath": url},
+                               history_store=copied, max_workers=1)
+        self.addCleanup(restored.shutdown)
+        self.assertTrue(restored.wait_for_idle())
+        self.assertEqual(sum(b["recoverable"] for b in restored.list_batches()), 3)
+        self.assertEqual(received, [])
+        self.assertEqual(restored.snapshot(keys[-1][0])["cancelled"], 1)
+        self.assertFalse(restored.snapshot(keys[-1][0])["tasks"][0]["can_resume"])
+        self.assertEqual(restored.batch_action("resume", list(reversed(keys[:-1]))), [])
+        self.assertTrue(restored.wait_for_idle())
+        self.assertEqual(received, ["one", "three", "two"])
+        self.assertEqual(restored.snapshot(keys[0][0])["tasks"][0]["attempt_count"], 2)
+        with self.assertRaises(ValueError):
+            restored.resume(*keys[0])
+
+    def test_paused_inputs_survive_pruning_until_explicitly_cancelled(self):
+        entered, release = threading.Event(), threading.Event()
+
+        def blocked(url, **kw):
+            entered.set()
+            release.wait(4)
+            kw["cancel_token"].raise_if_cancelled()
+            return {"filepath": url}
+
+        first = self.manager(blocked, max_workers=1, max_batches=1)
+        self.addCleanup(release.set)
+        one = self.create(first, "one")
+        self.assertTrue(entered.wait(2))
+        two = self.create(first, "two")
+        first.pause(two["id"], two["tasks"][0]["id"])
+        release.set()
+        self.assertTrue(first.wait_for_idle())
+        self.assertEqual([b["id"] for b in first.list_batches()], [two["id"]])
+        first.cleanup_inputs("youtube", lambda active: self.assertEqual(active, {"two"}))
+        self.assertEqual(first.cancel(two["id"], two["tasks"][0]["id"])["status"], "cancelled")
+        first.cleanup_inputs("youtube", lambda active: self.assertEqual(active, set()))
+
+    def test_bulk_queue_edits_write_once_and_idle_restart_does_not_rewrite_history(self):
+        entered, release = threading.Event(), threading.Event()
+
+        def blocked(url, **kw):
+            entered.set()
+            release.wait(5)
+            kw["cancel_token"].raise_if_cancelled()
+
+        manager = self.manager(blocked, max_workers=1)
+        self.addCleanup(release.set)
+        options = dict(start="5", end="20", language="en", secondary="zh-hans")
+        batches = [manager.create_batch([TaskSeed("youtube", f"url-{i}-{j}") for j in range(12)],
+                                        "subtitle", "mp3", "standard", str(self.root / "media"),
+                                        output_options=options) for i in range(2)]
+        self.assertTrue(entered.wait(2))
+        keys = [(b["id"], t["id"]) for b in batches for t in b["tasks"]]
+        self.store.save_batches = Mock(wraps=self.store.save_batches)
+        self.assertEqual(manager.batch_action("pause", keys), [])
+        self.assertEqual(self.store.save_batches.call_count, 1)
+        self.assertEqual(len(self.store.save_batches.call_args.args[0]), 2)
+        release.set()
+        self.assertTrue(manager.wait_for_idle())
+        manager.move(*keys[-1], keys[0][1])
+        self.assertEqual(len(self.store.save_batches.call_args.args[0]), 2)
+        manager.shutdown()
+        self.store.save_batches.reset_mock()
+        restored = self.manager()
+        self.store.save_batches.assert_not_called()
+        self.assertEqual(sum(b["recoverable"] for b in restored.list_batches()), len(keys))
+        task = restored.snapshot(keys[-1][0])["tasks"][-1]
+        self.assertEqual(task["queue_order"], 1)
+        self.assertEqual(task["output_options"], options)
+
     def test_loading_does_not_recreate_missing_output_directory(self):
         first = self.manager()
         batch = self.create(first)

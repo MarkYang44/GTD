@@ -36,9 +36,15 @@ The default output folder is `Downloads/GTD`. Set a different folder, choose a t
 
 Before previewing links, retrying, or downloading again, Desktop checks each platform once per request. It checks local expiration first, then sends relevant sign-in cookies only to the corresponding platform over HTTPS to verify the session. If verification fails or is inconclusive, you can continue for public content or cancel. Both Settings and the pre-download prompt verify new files before saving. If the platform is unavailable or rate-limits verification, GTD keeps the previous file. Choosing to continue without a file silences missing-file prompts for new links on that platform until restart. A valid session does not guarantee access to a specific video.
 
+### Queue recovery, clips and standalone subtitles
+
+- **Recover the queue.** Pause a standard download or waiting item from its row, or select several tasks. Drag within the queued or paused group to change priority, or focus a row and use Alt/Option + ↑ or ↓. After restarting, open **Queue** and choose **Resume** or **Resume all**. GTD starts a fresh transfer of each selected item with its original options and folder. Finished files stay in place. An active aria2c transfer cannot be paused.
+- **Save a clip.** Choose **Quality & clips** or **Clips & presets**, enable **Download a clip** and enter seconds, `MM:SS` or `HH:MM:SS` with up to three decimal places. Inspect the link to select a chapter if available. The range applies to each selected item and clears after successful submission. A saved preset can include a range. Live streams are unsupported. Stream copying can shift cuts slightly. Sources without seeking may transfer extra data.
+- **Save subtitles separately.** Select **Subtitles** and open the SRT options. **Find subtitles** lists available tracks. Pick a language and optionally a second for one UTF-8 SRT. GTD uses source tracks, including labeled automatic captions, and does not download the video. A clipped SRT starts its clock at the clip boundary. Availability depends on the source and account.
+
 ### Quality, download presets and filename templates
 
-Paste a link and press Enter to keep the usual best-quality download. For more control, click **Best quality** (or **Presets** in audio mode) in the desktop composer. **Inspect links** reads available streams without adding a task. Select a source in a batch and expand **Available formats** to pick a common resolution and codec. **Apply** returns to the composer.
+Paste a link and press Enter to keep the usual best-quality download. For more control, click **Quality & clips** (or **Clips & presets** in audio mode) in the desktop composer. **Formats and chapters** reads available streams without adding a task. Select a source in a batch and expand **Available formats** to pick a common resolution and codec. **Apply** returns to the composer.
 
 - Choose a short-edge limit from 144p to 4320p, including 720p, 1080p and 4K. Portrait and landscape videos use the same limit. GTD prefers the selected source codec (H.264, HEVC, VP9 or AV1) within that limit. It can use another available codec but never upscales or transcodes to meet a preference. A known lack of matching resolutions is flagged before download.
 - Size estimates cover video and audio streams. Covers, subtitles, container overhead and platform changes can affect the saved file. Some playlist items have no format information until download.
@@ -80,8 +86,8 @@ Screenshots show the current Web interface in an isolated local session. The ext
 | --- | --- |
 | Multi-platform downloads | Mix YouTube, Instagram, and Bilibili URLs or share text; preview and select playlist, collection, and multipart entries |
 | Video and audio | Select the highest available video and audio quality; MP4 video and MP3 V0, source FLAC, original audio, or WAV PCM; cover embedding with fallback artwork |
-| Subtitles and danmaku | Optionally package manual subtitles, automatic captions, and Bilibili comments as selectable MKV tracks |
-| Task management | Progress, speed, time remaining, structured errors, cancellation, retries, redownloads, and persistent history |
+| Subtitles and danmaku | Export single or bilingual SRT files or package manual subtitles, automatic captions, and Bilibili comments as selectable MKV tracks |
+| Task management | Progress, speed, time remaining, structured errors, pause, queue ordering, recovery, cancellation, retries, redownloads, and persistent history |
 | Local audio extraction | Upload or drop a video, extract the original audio or convert to MP3 V0, and download the result |
 | Interface and output | Shared Chinese/English and dark/light preferences; custom output folders with native macOS/Windows folder pickers |
 
@@ -167,6 +173,10 @@ python main.py "https://www.youtube.com/watch?v=VIDEO_ID"
 python main.py --list-formats "https://www.youtube.com/watch?v=VIDEO_ID"
 python main.py --quality 1080p --codec h264 --name-template "{index} {title} [{quality}]" "https://www.youtube.com/watch?v=VIDEO_ID"
 
+# Save one range or a two-language SRT. --list-formats also shows chapters and languages.
+python main.py --clip 00:05.2 00:12.5 "https://www.youtube.com/watch?v=VIDEO_ID"
+python main.py --subtitle-only --language en --secondary-language zh-hans "https://www.youtube.com/watch?v=VIDEO_ID"
+
 # Audio formats: mp3 / flac / source / wav
 python main.py --audio --audio-format mp3 "https://www.youtube.com/watch?v=VIDEO_ID"
 
@@ -189,7 +199,7 @@ CLI exit codes: `0` when all tasks succeed, `1` for any failure or no valid URLs
 - **Video:** MP4 by default; enabling subtitles or danmaku switches to MKV with separate subtitle/ASS tracks. Only source-provided tracks accessible to your account can be downloaded. Burned-in text cannot be extracted.
 - **Audio:** MP3 uses V0. `source` keeps the selected source codec, and `wav` decodes to PCM. `flac` uses actual source FLAC when available and otherwise falls back to MP3 V0. Conversion does not improve lossy source quality.
 - **Local extraction:** Original audio or MP3 V0, with a 2 GiB per-file upload limit. See the [Web guide](docs/WEB_GUIDE.en.md#extract-audio-from-a-local-video) for supported containers, staging quotas, and cleanup rules.
-- **File preservation:** Repeated downloads receive suffixes such as `(2)` and `(3)`. After a service restart, unfinished tasks become `INTERRUPTED` and require a manual retry.
+- **File preservation:** Repeated downloads receive suffixes such as `(2)` and `(3)`. After a restart, resume unfinished tasks manually. A previous interrupted attempt retains its `INTERRUPTED` record.
 - **Platform limits:** Availability depends on the source, account permissions, and yt-dlp support. Bilibili can select alternative CDNs supplied by the platform, and turbo failures can fall back to standard mode. Actual speed depends on network conditions and CDN routing.
 
 ## Data and privacy

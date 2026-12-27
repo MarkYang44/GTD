@@ -13,7 +13,9 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests/browser")]
 from scripts.design_tokens import sync
-from test_desktop_workspace import BRIDGE, BULK_BRIDGE, RICH_BRIDGE, MIXED_PREVIEW, SUPPORT_BRIDGE, DesktopWorkspaceTest
+from test_desktop_workspace import (
+    BRIDGE, BULK_BRIDGE, MIXED_PREVIEW, RECOVERY_BRIDGE, RICH_BRIDGE, SUPPORT_BRIDGE, DesktopWorkspaceTest,
+)
 
 SIZES = {"desktop": (1440, 900), "tablet": (768, 1024), "mobile": (390, 844)}
 VARIANTS = [("light", "zh"), ("dark", "en")]
@@ -46,6 +48,22 @@ def desktop_scene(page, scene):
     page.locator("#status-dot[data-connection=ready]").wait_for()
     if scene == "empty":
         page.locator(".hero-empty").wait_for()
+        return
+    if scene in ("clip", "subtitles"):
+        page.fill("#composer-links", "https://youtube.test/walk")
+        if scene == "subtitles":
+            page.click('#composer-media label:has([value="subtitle"])')
+        page.click("#composer-output")
+        page.click("#output-inspect")
+        page.wait_for_selector('[data-part="chapter"] option[value="1"]', state="attached")
+        if scene == "clip":
+            page.check('[data-part="clip"]')
+            page.select_option('[data-part="chapter"]', "1")
+        else:
+            page.select_option('[data-part="language"]', "en")
+            page.select_option('[data-part="secondary"]', "zh-hans")
+        page.wait_for_selector("#output-apply:enabled")
+        page.locator("#output-section").evaluate("el => el.scrollIntoView({block:'center'})")
         return
     if scene in ("formats", "preset", "naming"):
         page.fill("#composer-links", "https://youtube.test/watch?list=demo")
@@ -84,7 +102,7 @@ def desktop_scene(page, scene):
             page.locator("#settings-about").evaluate("el => el.scrollIntoView({block:'center'})")
             return
         if scene == "offline":
-            page.evaluate("""window.releases = {app:{current:'0.3.0',status:'limited'},
+            page.evaluate("""window.releases = {app:{current:'0.4.0',status:'limited'},
                 engine:{current:'2026.12.12',status:'offline'}}""")
         page.locator("#check-updates").click()
         page.locator("#support-body .callout").first.wait_for()
@@ -123,7 +141,10 @@ def desktop_scene(page, scene):
         page.locator("#collection[open]").wait_for()
         return
     page.locator(".task-row").first.wait_for()
-    if scene == "bulk":
+    if scene == "recovery":
+        page.locator('.task-row .task-main').filter(has_text="A day in the hills").click()
+        page.locator(".task-details:visible").first.wait_for()
+    elif scene == "bulk":
         page.locator("#downloads-search").fill("Bulk")
         page.locator("#downloads-list .group-check").check(force=True)
         page.locator("#downloads-selection").wait_for()
@@ -156,8 +177,37 @@ def render(browser, client, output, size, theme, lang, scene, path):
     try:
         if path:
             page.add_init_script(f"localStorage.gtd_language_v1='{lang}'; localStorage.gtd_theme_v1='{theme}'")
+            if scene == "webrecovery":
+                batch = dict(id="a" * 32, media_type="video", total=2, paused=2, recoverable=2, all_done=True,
+                             completed=0, failed=0, cancelled=0, created_at=1800000000)
+                tasks = [dict(id=str(i), title=title, status="paused", can_cancel=True, can_resume=True,
+                              can_move=True, queue_order=i, output_options={"start":"00:22","end":"00:59"})
+                         for i, title in enumerate(("Lakeside garden · Autumn", "Kyoto Walk"), 1)]
+                page.route("**/api/batches", lambda route: route.fulfill(json={"batches": [batch]}))
+                page.route("**/api/batch/*", lambda route: route.fulfill(json=dict(batch, tasks=tasks)))
             page.goto("https://web.test" + path)
             page.locator("main").first.wait_for()
+            if scene == "guide":
+                title = "截取片段与单独下载字幕" if lang == "zh" else "Clips and standalone subtitles"
+                heading = page.get_by_role("heading", name=title)
+                heading.wait_for()
+                heading.evaluate("el => el.scrollIntoView({block:'center',behavior:'instant'})")
+            if scene == "webrecovery":
+                page.locator(".task-list li").first.wait_for()
+            if scene in ("webclip", "websrt"):
+                page.fill("#videoUrls", "https://youtube.test/walk")
+                page.click("#videoOpenOutput")
+                fields = page.locator("#videoSections")
+                if scene == "webclip":
+                    fields.locator('[data-part="clip"]').check()
+                    fields.locator('[data-part="start"]').fill("00:12.5")
+                    fields.locator('[data-part="end"]').fill("01:12.75")
+                else:
+                    page.check("#videoSrt")
+                    fields.locator('[data-part="language"]').select_option("en")
+                    fields.locator('[data-part="secondary"]').select_option("zh-hans")
+                page.wait_for_selector("#videoApply:enabled")
+                fields.evaluate("el => el.scrollIntoView({block:'center'})")
             if scene in ("webvideo", "webaudio"):
                 kind = "video" if scene == "webvideo" else "audio"
                 page.click("#" + kind + "OpenOutput")
@@ -177,7 +227,9 @@ def render(browser, client, output, size, theme, lang, scene, path):
                 page.locator("#collectionPreview").evaluate("el => el.scrollIntoView({block:'start',behavior:'instant'})")
         else:
             bridge = BRIDGE if scene in ("empty", "file", "collection", "cookies", "recheck", "mixed", "about", "updates",
-                                         "offline", "formats", "preset", "naming") else RICH_BRIDGE
+                                         "offline", "formats", "preset", "naming", "clip", "subtitles") else RICH_BRIDGE
+            if scene == "recovery":
+                bridge = RECOVERY_BRIDGE
             if scene in ("updates", "offline", "diagnostics"):
                 bridge += SUPPORT_BRIDGE
             if scene == "replacement":
@@ -194,6 +246,9 @@ def render(browser, client, output, size, theme, lang, scene, path):
             page.add_init_script(bridge)
             desktop_scene(page, scene)
         page.evaluate("document.fonts.ready")
+        page.evaluate("""() => Promise.allSettled(document.getAnimations()
+            .filter(a => a.effect.getTiming().iterations !== Infinity && a.playState === "running")
+            .map(a => a.finished))""")
         page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         actual = page.locator("html").get_attribute("data-theme")
         if actual != theme:
@@ -207,7 +262,7 @@ def render(browser, client, output, size, theme, lang, scene, path):
     finally:
         # A modal and its backdrop are viewport-sized. Capture the whole document on the regular web pages.
         modal = page.locator("dialog[open]").count() > 0
-        page.screenshot(path=output / (name + ".png"), full_page=bool(path) and not modal, animations="disabled")
+        page.screenshot(path=output / (name + ".png"), full_page=bool(path) and not modal and scene != "guide", animations="disabled")
         page.close()
     if problems:
         print(name, *problems[:5], sep=" | ", flush=True)
@@ -243,8 +298,10 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     scenes = dict.fromkeys(["cookies", "recheck", "replacement", "bulk", "empty", "downloads", "folders",
                             "details", "selection", "file", "batches", "settings", "collection", "mixed",
-                            "diagnostics", "updates", "offline", "about", "formats", "preset", "naming"])
-    scenes.update(web="/", extract="/extract-audio", webmixed="/", webvideo="/", webaudio="/")
+                            "diagnostics", "updates", "offline", "about", "formats", "preset", "naming",
+                            "clip", "subtitles", "recovery"])
+    scenes.update(web="/", extract="/extract-audio", webmixed="/", webvideo="/", webaudio="/",
+                  webclip="/", websrt="/", webrecovery="/", guide="/guide")
     for i, path in enumerate(args.web_path):
         if not path.startswith("/") or path.startswith("//"):
             parser.error("Expected a local route")

@@ -76,6 +76,12 @@ Animate only transform and opacity, keep hover styles behind `(hover: hover) and
 
 `media_profile.py` applies quality limits and codec preferences to yt-dlp's existing selectors. `output_planning.py` estimates stream sizes and `file_naming.py` builds a single filename stem. The downloader writes a private working file and claims its final name after processing. The Rust smoke test checks the bundled planner and a preset settings round trip in a temporary profile. `tests/test_desktop_transfer.py` serves two local MP4 files and verifies that all three platform paths fetch only the selected resolution.
 
+## Queue and media checks
+
+- `TaskManager` keeps waiting work outside the executor, dispatches by persisted order subject to platform limits and commits a multi-batch queue edit in one SQLite transaction. A parent disconnect freezes the queue. Interrupted items and paused items both expose `can_resume`. Loading history never starts network work. Recovery reuses the options and output directory and starts at the beginning of the item.
+- Desktop and Web share `desktop/ui/sections.js`. `media_sections.py` validates ranges and exposes only chapter metadata and language codes. The actual transfer resolves fresh source URLs. `subtitle_export.py` clips, rebases and merges selected text tracks into a UTF-8 SRT. No speech recognition model or extra JS framework ships with the app.
+- Run `python -m unittest discover -s tests -p "test_sections.py"` and `python -m unittest discover -s tests -p "test_task_history.py"`. The release jobs run both against the staged tools. Native smoke tests also check the clip and bilingual SRT planner. Staging converts large PNG fallback covers to JPEG in the build directory and preserves the original artwork in the repository.
+
 ## GitHub Actions and versioning
 
 The **Desktop packages** workflow supports manual dispatch from Actions. A manual run produces test artifacts for both architectures. A push of a tag matching `v*` runs the same builds and publishes a GitHub Release after both builds and smoke tests pass. Artifact checksums are verified before publication.

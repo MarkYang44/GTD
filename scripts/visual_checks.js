@@ -38,6 +38,11 @@
   for (const dialog of all("#collection[open], #support[open], #output-dialog[open], .output-controls dialog[open]")) {
     if (dialog.scrollHeight > dialog.clientHeight + 2) issues.add(name(dialog) + " controls clipped");
   }
+  for (const el of all("#composer-media")) {
+    const segments = [...el.querySelectorAll("label")].map(box);
+    if (segments.some(s => Math.abs(s.top - segments[0].top) > 1 || s.right > box(el).right + 1))
+      issues.add("media choices wrapped or clipped");
+  }
   for (const el of all("#composer-submit")) {
     const file = all("#composer-from-file")[0];
     if (file && Math.abs(box(file).y + box(file).height / 2 - box(el).y - box(el).height / 2) > 2)

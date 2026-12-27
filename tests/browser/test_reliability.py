@@ -95,6 +95,56 @@ class BrowserReliabilityTests(unittest.TestCase):
     def tearDown(self):
         self.assertEqual(self.errors, [], 'browser JavaScript errors')
 
+    def test_standalone_srt_and_one_off_range(self):
+        page = self.page
+        page.route("**/api/output-plan", lambda route: route.continue_())
+        page.route("**/api/preview", lambda route: route.fulfill(json={
+            "preview_id": "one", "requires_selection": False,
+            "entries": [{"id": "entry", "position": 1, "selectable": True, "title": "Demo"}]}))
+        page.goto(self.url)
+        page.fill("#videoUrls", "https://youtube.test/demo")
+        page.click("#videoOpenOutput")
+        page.check("#videoSrt")
+        expect(page.locator("#videoQuality")).to_be_hidden()
+        options = page.locator("#videoSections")
+        options.locator('[data-part="language"]').select_option("en")
+        options.locator('[data-part="secondary"]').select_option("zh-hans")
+        options.locator('[data-part="clip"]').check()
+        options.locator('[data-part="start"]').fill("01:22")
+        options.locator('[data-part="end"]').fill("00:30")
+        expect(page.locator("#videoExample")).to_have_attribute("data-error", "true")
+        expect(page.locator("#videoApply")).to_be_disabled()
+        options.locator('[data-part="end"]').fill("01:39.5")
+        expect(page.locator("#videoExample")).to_contain_text(".srt")
+        page.click("#videoApply")
+        expect(page.locator("#videoDownloadButton")).to_have_accessible_name("Download subtitles")
+        with page.expect_request("**/api/download") as request:
+            page.click("#videoDownloadButton")
+        data = request.value.post_data_json
+        self.assertEqual(data["media_type"], "subtitle")
+        self.assertEqual(data["output_options"], dict(language="en", secondary="zh-hans", start="01:22", end="01:39.5"))
+        self.assertNotIn("subtitle_options", data)
+        expect(page.locator("#videoOutputBadge")).not_to_contain_text("01:22")
+        expect(page.locator("#videoOutputBadge")).to_contain_text("en + zh-hans")
+
+    def test_recoverable_history_is_opened_without_starting_a_download(self):
+        self.batch.update(completed=0, total=2, recoverable=2, paused=1, failed=1)
+        task = dict(id="a1", status="paused", can_resume=True, can_cancel=True, can_move=True, queue_order=2,
+                    title="Afternoon", url="https://youtube.test/demo")
+        self.batch["tasks"] = [task, dict(task, id="a2", title="Morning", status="failed", can_retry=True,
+                                          error={"error_code":"INTERRUPTED"}, queue_order=1)]
+        page = self.page
+        page.goto(self.url)
+        rows = page.locator(".task-list li")
+        expect(rows.first).to_contain_text("Morning")
+        expect(rows.first.get_by_text("Retry", exact=True)).to_have_count(0)
+        self.assertEqual(self.posts, [])
+        with page.expect_request("**/task/a2/move") as request:
+            rows.first.get_by_text("Move down", exact=True).click()
+        self.assertEqual(request.value.post_data_json, {"target": "a1", "after": True})
+        with page.expect_request("**/task/a2/resume"):
+            rows.first.get_by_text("Resume", exact=True).click()
+
     def test_output_settings_real_planner_storage_and_download_payload(self):
         page = self.page
         page.route("**/api/output-plan", lambda route: route.continue_())

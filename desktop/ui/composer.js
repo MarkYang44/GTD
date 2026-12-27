@@ -16,7 +16,9 @@ const AUDIO_FORMATS = ["mp3", "flac", "source", "wav"];
 const EXTRACT_FORMATS = ["source", "mp3"];
 const saved = load("composer", {});
 const options = {
-  media: saved.media === "audio" ? "audio" : "video",
+  media: ["audio", "subtitle"].includes(saved.media) ? saved.media : "video",
+  language: typeof saved.language === "string" ? saved.language : "",
+  secondary: typeof saved.secondary === "string" ? saved.secondary : "",
   audioFormat: AUDIO_FORMATS.includes(saved.audioFormat) ? saved.audioFormat : "mp3",
   extractFormat: EXTRACT_FORMATS.includes(saved.extractFormat) ? saved.extractFormat : "source",
   subtitles: saved.subtitles === true,
@@ -28,6 +30,7 @@ const options = {
   template: typeof saved.template === "string" ? saved.template : "",
 };
 let inspection = null;
+let clip = null;
 const local = { file: "", folder: "", busy: false, checking: false, error: null };
 const field = $("composer-links");
 
@@ -63,13 +66,17 @@ function collectOptions() {
   const request = {
     media_type: options.media,
     audio_format: options.media === "audio" ? options.audioFormat : "mp3",
-    speed_mode: turboReady() && options.turbo ? "turbo" : "standard",
+    speed_mode: !clip && options.media !== "subtitle" && turboReady() && options.turbo ? "turbo" : "standard",
     download_dir: local.folder || state.settings?.download_dir || "",
   };
   if (options.media === "video") {
     request.subtitle_options = { subtitles: options.subtitles, automatic: options.subtitles && options.automatic, danmaku: options.danmaku };
   }
-  const output = {};
+  const output = { ...clip };
+  if (options.media === "subtitle" && options.language) {
+    output.language = options.language;
+    if (options.secondary) output.secondary = options.secondary;
+  }
   if (options.media === "video" && options.quality) output.quality = options.quality;
   if (options.media === "video" && options.codec) output.codec = options.codec;
   if (options.template) output.template = options.template;
@@ -88,11 +95,15 @@ function editOutput() {
       options.quality = profile.quality || "";
       options.codec = profile.codec || "";
       for (const key of ["subtitles", "automatic", "danmaku"]) options[key] = !!data.subtitle_options[key];
+    } else if (data.media_type === "subtitle") {
+      options.language = profile.language || "";
+      options.secondary = profile.secondary || "";
     } else {
       options.audioFormat = data.audio_format;
     }
     options.template = profile.template || "";
-    options.turbo = data.speed_mode === "turbo";
+    clip = profile.end ? { start: profile.start, end: profile.end } : null;
+    if (!clip && options.media !== "subtitle") options.turbo = data.speed_mode === "turbo";
     save("composer", options);
     inspection = preview && { source: field.value, result: preview };
     useFolder(data.download_dir || defaultFolder());
@@ -107,6 +118,7 @@ function afterAdd(response, source, retryIndices = []) {
     const retry = readLinks().filter((_, i) => retryIndices.includes(i + 1));
     field.value = retry.join("\n");
     retained = retry.length;
+    if (!retained) clip = null;
     autogrow();
   }
   update(s => {
@@ -329,6 +341,7 @@ export function render() {
   const composer = $("composer");
   composer.dataset.mode = extracting ? "file" : "links";
   composer.dataset.busy = String(local.busy);
+  composer.dataset.media = options.media;
   field.hidden = extracting;
   $("composer-file").hidden = !extracting;
   if (extracting) {
@@ -351,7 +364,11 @@ export function render() {
   const output = $("composer-output");
   output.hidden = extracting;
   output.disabled = local.busy || !ready;
-  const summary = options.media === "video" ? outputSummary(options, t) : t("presets");
+  const captions = options.media === "subtitle";
+  const languages = [options.language || t("autoLanguage"), options.secondary].filter(Boolean).join(" + ");
+  const summary = captions ? t("srtSummary", { languages })
+    : options.media === "audio" ? t("clipsPresets")
+    : options.quality || options.codec ? outputSummary(options, t) : t("qualityClips");
   setText(output.querySelector(".property-value"), summary);
   output.title = [t("outputTip"), summary, options.template].filter(Boolean).join(" · ");
   output.setAttribute("aria-label", t("outputOptions") + " · " + output.title);
@@ -370,10 +387,10 @@ export function render() {
   tracks.dataset.on = String(options.subtitles || options.danmaku);
   tracks.disabled = local.busy;
   const turbo = $("composer-turbo");
-  turbo.hidden = extracting;
-  turbo.disabled = local.busy || !turboReady();
-  turbo.setAttribute("aria-pressed", String(turboReady() && options.turbo));
-  turbo.title = t(state.connection === "unavailable" ? "turboOffline" : !state.capabilities ? "turboChecking"
+  turbo.hidden = extracting || captions;
+  turbo.disabled = local.busy || !!clip || !turboReady();
+  turbo.setAttribute("aria-pressed", String(!clip && turboReady() && options.turbo));
+  turbo.title = t(clip ? "clipTurbo" : state.connection === "unavailable" ? "turboOffline" : !state.capabilities ? "turboChecking"
     : state.capabilities.aria2c_available ? "turboReady" : "turboMissing");
   const place = $("composer-folder");
   const current = folder();
@@ -396,7 +413,11 @@ export function render() {
     : extracting ? t(`extractHint_${options.extractFormat}`)
       : options.media === "audio" ? t(`formatHint_${options.audioFormat}`)
         : t("composerKeys", { enter: isMac ? "↩" : "Enter", newline: isMac ? "⇧↩" : "Shift+Enter" });
-  setText($("composer-hint"), hint);
+  const clipped = !extracting && clip;
+  $("clear-clip").hidden = !clipped;
+  $("clear-clip").disabled = local.busy;
+  setText($("composer-hint"), clipped ? t("clip") + " · " + clip.start + " – " + clip.end
+    : captions && !extracting && ready ? t("srtHint") : hint);
 
   const notice = $("composer-notice");
   notice.hidden = !local.error;
@@ -428,6 +449,7 @@ field.addEventListener("keydown", event => {
 for (const input of document.querySelectorAll('input[name="composer-media"]')) {
   input.addEventListener("change", () => setOption("media", input.value));
 }
+$("clear-clip").onclick = () => { clip = null; render(); $("composer-output").focus(); };
 $("composer-output").addEventListener("click", editOutput);
 $("composer-format").addEventListener("click", event => onMenu(event.currentTarget, formatMenu));
 $("composer-tracks").addEventListener("click", event => onMenu(event.currentTarget, tracksMenu));

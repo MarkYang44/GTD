@@ -13,6 +13,11 @@ const preset = $("output-preset");
 const source = $("output-source");
 const format = $("output-format");
 const isVideo = () => format.value === "video";
+const isSrt = () => format.value === "subtitle";
+const sections = window.GtdSections($("output-section"), (zh, en) => state.language === "zh" ? zh : en, () => {
+  syncTurbo();
+  queuePlan(100);
+});
 const presets = () => state.settings?.presets || [];
 const tracks = ["subtitles", "automatic", "danmaku"];
 let session = null;
@@ -29,17 +34,17 @@ function choices(control, values, selected) {
 }
 
 function draft() {
-  const output = {};
+  const output = sections.read(isSrt());
   if (isVideo()) {
     if ($("output-quality").value !== "best") output.quality = $("output-quality").value;
     if ($("output-codec").value !== "auto") output.codec = $("output-codec").value;
   }
   if (template.value.trim()) output.template = template.value.trim();
   return {
-    media_type: isVideo() ? "video" : "audio",
-    audio_format: isVideo() ? "mp3" : format.value,
+    media_type: isSrt() ? "subtitle" : isVideo() ? "video" : "audio",
+    audio_format: isVideo() || isSrt() ? "mp3" : format.value,
     subtitle_options: isVideo() ? Object.fromEntries(tracks.map(key => [key, $("output-" + key).checked])) : {},
-    speed_mode: $("output-turbo").checked ? "turbo" : "standard",
+    speed_mode: !isSrt() && !sections.clipping && $("output-turbo").checked ? "turbo" : "standard",
     download_dir: session.folder,
     output_options: output,
   };
@@ -69,7 +74,7 @@ function showFormats(plan) {
   estimate.hidden = !show;
   if (!show) return;
   estimate.dataset.warning = String(plan.unavailable || plan.codec_fallback);
-  const message = plan.unavailable ? t("limitUnavailable") : !plan.variant ? t("formatPending")
+  const message = plan.error_code ? errorParts({ error_code: plan.error_code, message: plan.reason }, state.language).message : plan.unavailable ? t("limitUnavailable") : !plan.variant ? t("formatPending")
     : [t("chosenFormat"), describeVariant(plan.variant, t), plan.codec_fallback && t("codecFallback")].filter(Boolean).join(" · ");
   setText(estimate, message);
   const list = $("output-rows");
@@ -104,6 +109,11 @@ function queuePlan(delay = 0) {
   updateActions();
   current.timer = setTimeout(async () => {
     const data = draft();
+    const missingEnd = sections.clipping && !data.output_options.end;
+    if (missingEnd) {
+      delete data.output_options.start;
+      delete data.output_options.end;
+    }
     if (current.preview && source.value) {
       data.preview_id = current.preview.preview_id;
       data.entry_id = source.value;
@@ -111,8 +121,11 @@ function queuePlan(delay = 0) {
     try {
       const plan = await planOutput(data);
       if (current !== session || seq !== current.sequence) return;
-      current.valid = true;
-      report($("output-error"), "");
+      sections.show(isSrt(), plan);
+      const error = plan.error_code && current.preview?.entries.length === 1
+        ? errorParts({ error_code: plan.error_code, message: plan.reason }, state.language).message : "";
+      current.valid = !missingEnd && !error;
+      report($("output-error"), missingEnd ? t("clipEnd") : error, !current.valid);
       template.removeAttribute("aria-invalid");
       showFormats(plan);
       report($("template-example"), t(plan.sample ? "templateSample" : "templatePreview") + " · " + plan.filename);
@@ -125,7 +138,7 @@ function queuePlan(delay = 0) {
         queuePlan();
         return;
       }
-      if (parts.code === "INVALID_REQUEST") template.setAttribute("aria-invalid", "true");
+      if (parts.code === "INVALID_REQUEST" && !sections.clipping) template.setAttribute("aria-invalid", "true");
       report($("output-error"), parts.message, true);
       $("template-example").hidden = $("output-estimate").hidden = $("output-variants").hidden = true;
     }
@@ -135,7 +148,7 @@ function queuePlan(delay = 0) {
 
 function setSources(result) {
   // An active duplicate still has readable formats. A failed input does not.
-  const entries = result?.entries.filter(e => !e.error_code && (e.selectable || e.duplicate === "active")) || [];
+  const entries = result?.entries.filter(e => e.error_code === "SUBTITLE_UNAVAILABLE" || (!e.error_code && (e.selectable || e.duplicate === "active"))) || [];
   session.preview = entries.length ? result : null;
   source.hidden = !entries.length;
   choices(source, entries.map(e => [e.id, e.position + ". " + e.title]), entries[0]?.id || "");
@@ -156,7 +169,9 @@ async function inspect() {
       if (current === session) report(status, "");
       return;
     }
-    const result = await previewLinks(current.inputs, { media_type: "video" });
+    const captions = isSrt();
+    const result = await previewLinks(current.inputs, { media_type: captions ? "subtitle" : "video" });
+    result.captions = captions;
     if (current !== session) return;
     const count = setSources(result);
     const first = result.entries.find(e => e.error_code);
@@ -172,17 +187,29 @@ async function inspect() {
   }
 }
 
+function syncTurbo() {
+  $("output-turbo").parentElement.hidden = isSrt() || sections.clipping;
+}
+
 function syncFields() {
   const video = isVideo();
+  sections.show(isSrt());
+  syncTurbo();
+  if (isSrt() && session.preview && !session.preview.captions) {
+    setSources(null);
+    report($("output-inspect-status"), t("inspectAgain"));
+  }
   for (const id of ["quality-field", "codec-field", "output-tracks"]) $(id).hidden = !video;
-  setText($("output-inspect"), t(video ? "inspectFormats" : "inspectAudio"));
-  setText($("output-hint"), t(video ? "outputHint" : "formatHint_" + format.value));
-  setText($("output-more-label"), t(video ? "extraVideo" : "extraAudio"));
+  setText($("output-inspect"), t(isSrt() ? "inspectSubs" : video ? "inspectFormats" : "inspectAudio"));
+  setText($("output-hint"), t(isSrt() ? "srtHint" : video ? "outputHint" : "formatHint_" + format.value));
+  setText($("output-more-label"), t(isSrt() ? "outputFolder" : video ? "extraVideo" : "extraAudio"));
   $("output-automatic").disabled = !$("output-subtitles").checked;
   if ($("output-automatic").disabled) $("output-automatic").checked = false;
   const fields = {
     title: "templateTitle", uploader: "templateUploader", index: "templateIndex", platform: "templatePlatform",
-    date: "templateDate", quality: video ? "templateQuality" : "templateAudio", codec: "templateCodec", id: null,
+    date: "templateDate",
+    ...(!isSrt() && { quality: video ? "templateQuality" : "templateAudio", codec: "templateCodec" }),
+    id: null,
   };
   $("output-tokens").replaceChildren(...Object.entries(fields).map(([key, name]) => {
     const token = "{" + key + "}";
@@ -206,7 +233,8 @@ function syncFields() {
 }
 
 function fill(data) {
-  format.value = data.media_type === "audio" ? data.audio_format : "video";
+  format.value = data.media_type === "audio" ? data.audio_format : data.media_type || "video";
+  sections.fill(data.output_options);
   $("output-quality").value = data.output_options?.quality || "best";
   $("output-codec").value = data.output_options?.codec || "auto";
   template.value = data.output_options?.template || "";
@@ -290,7 +318,7 @@ function close() {
 export function openOutput(initial, inputs, onApply, previous) {
   session = { initial, inputs, onApply, sequence: 0, valid: false, saving: false, inspecting: false };
   const entries = ["mp3", "source", "flac", "wav"].map(f => [f, t("formatLabel_" + f)]);
-  choices(format, [["video", t("video")], ...entries], "video");
+  choices(format, [["video", t("video")], ...entries, ["subtitle", t("srtMode")]], "video");
   const qualityLabels = { "2160p": "4K · 2160p", "4320p": "8K · 4320p" };
   choices($("output-quality"), [["best", t("bestQuality")], ...limits.map(q => [q, qualityLabels[q] || q])], "best");
   choices($("output-codec"), [["auto", t("autoCodec")], ...Object.entries(codecs)], "auto");
@@ -301,7 +329,7 @@ export function openOutput(initial, inputs, onApply, previous) {
   $("template-example").hidden = $("output-estimate").hidden = $("output-variants").hidden = true;
   showPresets();
   fill(initial);
-  setSources(previous);
+  setSources(isSrt() && !previous?.captions ? null : previous);
   openDialog(dialog);
   dialog.querySelector(".output-body").scrollTop = 0;
   $("output-title").focus({ preventScroll: true });

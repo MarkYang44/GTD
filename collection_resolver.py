@@ -65,6 +65,7 @@ class CollectionPreview:
     requires_selection: bool = False
     truncated: bool = False
     title_is_generated: bool = False
+    captions: bool = False
     input_key: bytes = field(default=b"", repr=False, compare=False)
 
     def to_dict(self) -> dict[str, object]:
@@ -180,6 +181,7 @@ def resolve_collection(
     ydl_factory=yt_dlp.YoutubeDL,
     *,
     batch: bool = False,
+    captions: bool = False,
 ) -> CollectionPreview:
     normalized = normalize_url(text)
     platform = _platform_for_url(normalized)
@@ -191,6 +193,8 @@ def resolve_collection(
 
     try:
         options = _preview_options(platform)
+        if captions:
+            options.update(writesubtitles=True, writeautomaticsub=True, ignore_no_formats_error=True)
         if batch:
             # One unreachable host should not consume the whole batch's time budget.
             options.update(socket_timeout=10, extractor_retries=0)
@@ -332,6 +336,7 @@ def preview_input_key(inputs):
 def resolve_inputs(
     inputs: list[str],
     ydl_factory=yt_dlp.YoutubeDL,
+    *, captions: bool = False,
 ) -> CollectionPreview:
     if not isinstance(inputs, list) or not inputs or not all(
         isinstance(value, str) and value.strip() for value in inputs
@@ -343,7 +348,7 @@ def resolve_inputs(
     merged_entries: list[CollectionEntry] = []
     previews: list[CollectionPreview] = []
     truncated = False
-    resolve = partial(resolve_collection, ydl_factory=ydl_factory)
+    resolve = partial(resolve_collection, ydl_factory=ydl_factory, **({"captions": True} if captions else {}))
     for input_position, preview, _ in input_previews(inputs, resolve):
         previews.append(preview)
         remaining = MAX_PREVIEW_ENTRIES - len(merged_entries)
@@ -381,6 +386,7 @@ def resolve_inputs(
         title=(previews[0].title if is_single else f"下载预览（{len(merged_entries)} 项）"),
         title_is_generated=(previews[0].title_is_generated if is_single else True),
         input_key=preview_input_key(inputs),
+        captions=captions,
         platform=platform,
         entries=tuple(merged_entries),
         is_single=is_single,

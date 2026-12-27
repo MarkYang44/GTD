@@ -14,7 +14,7 @@ export const taskKey = task => `${task.batch_id}/${task.id}`;
 export const startedAt = task => task.attempts?.at(-1)?.started_at || 0;
 export const finishedAt = task => task.attempts?.at(-1)?.finished_at || startedAt(task) || task.batch_created || 0;
 export const byStart = (a, b) => startedAt(a) - startedAt(b);
-export const byQueue = (a, b) => (a.batch_created || 0) - (b.batch_created || 0) || (a.position || 0) - (b.position || 0);
+export const byQueue = (a, b) => (a.queue_order || 0) - (b.queue_order || 0) || (a.batch_created || 0) - (b.batch_created || 0) || (a.position || 0) - (b.position || 0);
 export const byFinish = (a, b) => finishedAt(b) - finishedAt(a);
 const PLATFORMS = ["youtube", "instagram", "bilibili"];
 const ERROR_FIXES = {
@@ -38,6 +38,7 @@ export function percentOf(task) {
 }
 
 export function statusInfo(task, t) {
+  if (task.pause_requested) return { tone: "active", icon: "spinner", text: t("pausing") };
   if (isActive(task)) {
     const working = task.postprocessing || task.platform === "local";
     return {
@@ -47,7 +48,7 @@ export function statusInfo(task, t) {
     };
   }
   const known = {
-    queued: ["queued", "clock"], completed: ["done", "check-circle"], failed: ["failed", "alert"], cancelled: ["cancelled", "slash"],
+    paused: ["paused", "pause"], queued: ["queued", "clock"], completed: ["done", "check-circle"], failed: ["failed", "alert"], cancelled: ["cancelled", "slash"],
   }[task.status];
   return { tone: known?.[0] || "queued", icon: known?.[1] || "clock", text: t(task.status || "unknown") };
 }
@@ -67,6 +68,7 @@ function telemetry(task, ctx) {
 }
 
 function rowDetail(task, ctx) {
+  if (task.can_resume && task.error?.error_code === "INTERRUPTED") return ctx.t("interrupted");
   if (isActive(task)) {
     if (task.postprocessing || task.platform === "local") return progressStage(task, ctx.language);
     return telemetry(task, ctx).join(" · ");
@@ -81,6 +83,8 @@ function rowDetail(task, ctx) {
 
 function quickAction(task, ctx) {
   const name = taskName(task, ctx);
+  if (task.can_resume) return { action: "resume", icon: "resume", label: ctx.t("resumeTask", { name }) };
+  if (task.can_pause) return { action: "pause", icon: "pause", label: ctx.t("pauseTask", { name }) };
   if (task.can_cancel) return { action: "cancel", icon: "close", label: ctx.t("cancelTask", { name }) };
   if (task.can_retry) return { action: "retry", icon: "retry", label: ctx.t("retryTask", { name }) };
   if (task.status === "completed" && task.result?.filepath) return { action: "reveal", icon: "folder", label: ctx.t("revealTask", { name }) };
@@ -106,6 +110,15 @@ export function taskMenu(task, ctx, handlers, { expanded = false, busy = false }
     );
   }
   items.push({ type: "separator" });
+  for (const action of ["pause", "resume"]) {
+    if (task["can_" + action]) items.push({ label: t(action), icon: action, disabled: busy, run: () => handlers.onAction(action, [task]) });
+  }
+  if (task.can_move && handlers.step) {
+    for (const [offset, label, icon] of [[-1, "earlier", "up"], [1, "later", "down"]]) {
+      const target = handlers.neighbor(task, offset);
+      items.push({ label: t(label), icon, disabled: busy || !target, run: () => handlers.step(task, offset) });
+    }
+  }
   if (task.can_retry) items.push({ label: t("retry"), icon: "retry", disabled: busy, run: () => handlers.onAction("retry", [task]) });
   if (task.can_redownload) {
     items.push({ label: t(task.platform === "local" ? "reextract" : "redownload"), icon: "retry", disabled: busy, run: () => handlers.onAction("redownload", [task]) });
@@ -231,6 +244,14 @@ class Row {
     const status = statusInfo(task, t);
     const percent = isActive(task) && !task.postprocessing ? percentOf(task) : null;
     this.node.dataset.tone = status.tone;
+    this.main.draggable = Boolean(this.owner.handlers.onMove && task.can_move && !busy);
+    if (this.main.draggable) {
+      this.main.title = t("sortHint");
+      this.main.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+    } else {
+      this.main.removeAttribute("title");
+      this.main.removeAttribute("aria-keyshortcuts");
+    }
     this.node.dataset.selected = String(this.selected);
     this.node.dataset.expanded = String(expanded === this.key);
     this.check.checked = this.selected;
@@ -243,7 +264,11 @@ class Row {
     const detail = rowDetail(task, ctx);
     setText(this.metaDetail, detail);
     setHidden(this.metaDetail, !detail);
-    setText(this.metaOrigin, [platformName(task.platform, t), t(task.media_type)].filter(Boolean).join(" · "));
+    const output = task.output_options;
+    const clip = output?.end && output.start + " – " + output.end;
+    const languages = task.media_type === "subtitle" && (task.result?.subtitle_languages ||
+      [output?.language, output?.secondary].filter(Boolean).join(" + "));
+    setText(this.metaOrigin, [platformName(task.platform, t), t(task.media_type), languages, clip].filter(Boolean).join(" · "));
     const time = isPending(task) ? "" : formatClock(finishedAt(task), ctx.language);
     setText(this.metaTime, time);
     setHidden(this.metaTime, !time);
@@ -326,11 +351,12 @@ class Row {
     this.live = null;
 
     const actions = element("div", "detail-actions");
-    for (const action of ["cancel", "retry", "redownload"]) {
+    for (const action of ["pause", "resume", "cancel", "retry", "redownload"]) {
       if (!task[`can_${action}`]) continue;
       const label = action === "redownload" && task.platform === "local" ? "reextract" : action;
       const control = button(t(label), () => handlers.onAction(action, [task]),
-        action === "retry" ? "primary compact" : "secondary compact", action === "cancel" ? "close" : "retry");
+        ["retry", "resume"].includes(action) ? "primary compact" : "secondary compact",
+        { cancel: "close", pause: "pause", resume: "resume" }[action] || "retry");
       control.disabled = busy;
       control.dataset.focusKey = action;
       actions.append(control);
@@ -341,6 +367,7 @@ class Row {
       actions.append(reveal);
     }
     if (actions.childElementCount) fragment.append(actions);
+    if (task.can_resume) fragment.append(element("p", "detail-note", t("recoveryNote")));
 
     if (isPending(task)) {
       const live = element("div", "detail-live");
@@ -404,6 +431,9 @@ class Row {
     const sourceRate = Number.isFinite(Number(result.source_abr_kbps)) ? `${result.source_abr_kbps} kbps` : "";
     const media = factList([
       ["outputOptions", task.output_options?.quality || task.output_options?.codec ? outputSummary(task.output_options, t) : ""],
+      ["clip", task.output_options?.end ? task.output_options.start + " – " + task.output_options.end : ""],
+      ["subtitle", task.media_type === "subtitle" ? result.subtitle_languages ||
+        [task.output_options?.language || t("autoLanguage"), task.output_options?.secondary].filter(Boolean).join(" + ") : ""],
       ["nameTemplate", task.output_options?.template || ""],
       ["format", value(result.format)],
       ["resolution", value(result.resolution)],
@@ -471,11 +501,54 @@ export class TaskList {
     this.expanded = "";
     this.input = null;
     this.rendered = false;
+    if (handlers.onMove) this.enableSorting();
     this.body.addEventListener("keydown", event => this.onKeydown(event));
     // Space selects instead of expanding; buttons fire their click on keyup, so stop that too.
     this.body.addEventListener("keyup", event => {
       if (event.key === " " && event.target.classList?.contains("task-main")) event.preventDefault();
     });
+  }
+
+  enableSorting() {
+    const handlers = this.handlers;
+    const row = event => this.rows.get(event.target.closest(".task-row")?.dataset.key);
+    let dragged = null, target = null;
+    const clear = () => {
+      target?.node.removeAttribute("data-drop");
+      target = null;
+    };
+    this.body.ondragstart = event => {
+      dragged = row(event);
+      if (!dragged?.main.draggable) return event.preventDefault();
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("application/x-gtd-task", dragged.key);
+    };
+    this.body.ondragover = event => {
+      const next = row(event);
+      if (target !== next) clear();
+      if (!dragged || !next?.main.draggable || next === dragged || next.task.status !== dragged.task.status) return;
+      event.preventDefault();
+      target = next;
+      const rect = next.main.getBoundingClientRect();
+      target.node.dataset.drop = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+    };
+    this.body.ondrop = event => {
+      event.preventDefault();
+      if (dragged && target && target === row(event)) handlers.onMove(dragged.task, target.task, target.node.dataset.drop === "after");
+      clear();
+    };
+    this.body.ondragend = () => { clear(); dragged = null; };
+    handlers.neighbor = (task, offset) => {
+      const group = this.input.groups.find(g => g.id === task.status);
+      const index = group?.tasks.findIndex(t => t.id === task.id);
+      return index >= 0 && group.tasks[index + offset]?.can_move ? group.tasks[index + offset] : null;
+    };
+    handlers.step = async (task, offset) => {
+      const destination = handlers.neighbor(task, offset);
+      if (!destination) return;
+      await handlers.onMove(task, destination, offset > 0);
+      this.rows.get(taskKey(task))?.main.focus();
+    };
   }
 
   toggle(row, range, checked) {
@@ -497,6 +570,11 @@ export class TaskList {
   onKeydown(event) {
     if (!event.target.classList?.contains("task-main")) return;
     const row = this.rows.get(event.target.closest(".task-row")?.dataset.key);
+    if (event.altKey && row?.main.draggable && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+      event.preventDefault();
+      this.handlers.step(row.task, event.key === "ArrowUp" ? -1 : 1);
+      return;
+    }
     const modifier = isMac ? event.metaKey : event.ctrlKey;
     if (modifier && event.key.toLowerCase() === "a") {
       event.preventDefault();
@@ -672,6 +750,8 @@ export class SelectionBar {
       return;
     }
     const groups = [
+      ["resume", "resumeSelected", "primary", chosen.filter(task => task.can_resume)],
+      ["pause", "pauseSelected", "secondary", chosen.filter(task => task.can_pause)],
       ["cancel", "cancelSelected", "secondary", chosen.filter(task => task.can_cancel)],
       ["retry", "retrySelected", "primary", chosen.filter(task => task.can_retry)],
       ["redownload", "redownloadSelected", "secondary", chosen.filter(task => task.can_redownload)],

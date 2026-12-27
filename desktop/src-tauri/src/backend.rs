@@ -68,9 +68,10 @@ fn allowed(path: &str, post: bool) -> bool {
         (false, ["", "api", "capabilities" | "batches"]) => true,
         (false, ["", "api", "batch", batch]) => id(batch),
         (true, ["", "api", "batch", batch, "retry-failed"]) => id(batch),
-        (true, ["", "api", "batch", batch, "task", task, "cancel" | "retry" | "redownload"]) => {
-            id(batch) && id(task)
-        }
+        (
+            true,
+            ["", "api", "batch", batch, "task", task, "cancel" | "retry" | "redownload" | "pause" | "resume" | "move"],
+        ) => id(batch) && id(task),
         _ => false,
     }
 }
@@ -336,7 +337,12 @@ mod tests {
             assert!(!allowed(&path, false));
             assert!(!allowed(&format!("{path}?url=other"), true));
         }
-        assert!(allowed(&format!("/api/batch/{id}/task/{id}/cancel"), true));
+        for action in ["cancel", "pause", "resume", "move"] {
+            let path = format!("/api/batch/{id}/task/{id}/{action}");
+            assert!(allowed(&path, true));
+            assert!(!allowed(&path, false));
+            assert!(!allowed(&format!("{path}?url=other"), true));
+        }
         for path in [
             "//127.0.0.1",
             "/api/batches?key=secret",

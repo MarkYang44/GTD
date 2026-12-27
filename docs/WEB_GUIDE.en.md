@@ -23,6 +23,12 @@ Use the moon / sun slider in the upper-right corner to switch themes. Dark is th
 5. Single items are submitted directly. Playlists, collections, and multipart videos first open a preview panel. You can select up to 100 items at a time.
 6. After submitting, the page scrolls to the task area and the box clears, ready for the next batch. You can keep submitting while earlier batches download: a card is busy only while its own links are being read or sent. Every running batch stays listed, newest first, and the task header counts active and queued tasks across all of them beside the parallel limit. Each task shows a progress bar, speed, estimated time remaining, processing stage, output specifications, and save path (one click selects the whole path).
 
+## Clips and standalone subtitles
+
+1. Paste an on-demand link. Open **Quality, clips, subtitles and presets** or **Clips, naming and presets** and choose **Download a clip**. Enter seconds, `MM:SS` or `HH:MM:SS` such as `00:05.2` to `00:12.5`. Choose **Inspect link** to see source chapters when available.
+2. All selected items use the same range. It clears after all inputs are submitted. Clips use standard mode and cuts may vary slightly. Live streams and ranges beyond a known duration are unsupported.
+3. For captions alone, check **Export SRT only** in the video options. Choose **Inspect link**, select a language and optionally add a second to create one bilingual SRT. Automatic tracks are labeled. Clipped subtitles use the start of the clip as time zero.
+
 ## Video, audio, and output files
 
 - Video downloads select the highest-quality video and audio streams available from the platform, then use FFmpeg to merge them into MP4, or MKV when subtitles or danmaku are enabled.
@@ -52,11 +58,12 @@ Only subtitles actually offered by the source and accessible with your current l
 ## Task queue and actions
 
 - All web batches share up to 3 worker slots, with at most 2 Bilibili tasks and 1 Instagram task running simultaneously (video and audio share this limit).
+- **Pause** a queued item or let a standard download stop at its next checkpoint. Use **Move up** or **Move down** within a batch. Choose **Resume** to start that item again.
 - **Cancel**: queued tasks are canceled immediately; standard downloads stop at the next safe checkpoint.
 - **Retry**: failed or canceled tasks rejoin the same queue, keeping a record of every attempt.
 - **Retry all failed tasks**: resubmit only failed tasks that can be retried.
 - **Redownload**: create a new task for a completed download, preserving the original file.
-- Task history is saved locally in `state/tasks.sqlite3` (override with the `GTD_HISTORY_PATH` environment variable), including source URLs, output paths, and task results, but excluding cookie files and downloader internals. Up to 100 batches are retained by pruning the oldest finished batches; active batches are never pruned. Opening or refreshing the download homepage shows the character empty state instead of restoring a previous batch. Select a batch manually from Task history; it opens above any batches still running, and refreshing does not cancel background tasks. After a server restart, unfinished tasks become retryable `INTERRUPTED` failures and require a manual retry; no downloads start automatically, and downloaded files are kept.
+- Task history is saved locally in `state/tasks.sqlite3` (override with the `GTD_HISTORY_PATH` environment variable), including source URLs, output paths, and task results, but excluding cookie files and downloader internals. GTD prunes the oldest finished batches above the 100-batch limit and retains active and paused work. Refreshing shows recoverable batches and leaves background tasks running. Use Task history to open other batches. An interrupted attempt keeps its `INTERRUPTED` record. Select **Resume** to start a fresh transfer with the previous settings. Completed files stay in place.
 
 ## Bilibili turbo mode
 

@@ -98,7 +98,8 @@ class WebConfigurationTests(unittest.TestCase):
         )
         self.assertEqual(
             script_urls,
-            ["/static/js/motion.js", "/static/js/task_api.js", "/static/js/output.js", "/static/js/index.js"],
+            ["/static/js/motion.js", "/static/js/task_api.js", "/shared/sections.js",
+             "/static/js/output.js", "/static/js/index.js"],
         )
 
         for stylesheet_url in stylesheet_urls:
@@ -468,7 +469,7 @@ class WebProgressStateTests(unittest.TestCase):
         # Which controls lock, and for how long, is exercised by concurrent_batches_harness.js.
         html = frontend_surface_source()
 
-        self.assertIn("media_type: settings.mediaType", html)
+        self.assertIn('media_type: settings.standalone ? "subtitle" : settings.mediaType', html)
         self.assertIn("videoDownloadButton", html)
         self.assertIn("audioDownloadButton", html)
 
@@ -491,7 +492,11 @@ class WebProgressStateTests(unittest.TestCase):
         html = frontend_surface_source()
 
         self.assertIn(
-            'speedMode: control.turboToggle.checked ? "turbo" : "standard",',
+            'const turbo = control.turboToggle.checked && !standalone && !control.outputPanel?.output()?.end;',
+            html,
+        )
+        self.assertIn(
+            'speedMode: turbo ? "turbo" : "standard",',
             html,
         )
         self.assertIn(

@@ -4,7 +4,7 @@ import { formatError } from "./strings.js";
 import { save } from "./prefs.js";
 import { state, update } from "./store.js";
 
-const COUNT_KEYS = ["total", "active", "queued", "completed", "failed", "cancelled"];
+const COUNT_KEYS = ["total", "active", "queued", "paused", "completed", "failed", "cancelled"];
 const ACTION_CHUNK = 100;
 
 export function invoke(command, args) {
@@ -77,12 +77,23 @@ export function refresh() {
 function isStale(summary) {
   const saved = state.snapshots.get(summary.id);
   if (!saved || state.stale.has(summary.id)) return true;
-  if (!summary.all_done || !saved.all_done) return true;
+  if (busyBatch(summary) || busyBatch(saved)) return true;
   return COUNT_KEYS.some(key => key in saved && (saved[key] || 0) !== (summary[key] || 0));
+}
+
+// Older interrupted tasks retain their failed attempt in history, but are ready to resume.
+function recovery(batch) {
+  if (!batch.recoverable) return;
+  batch.failed = Math.max(0, batch.failed - batch.recoverable + (batch.paused || 0));
+  batch.paused = batch.recoverable;
+  for (const task of batch.tasks || []) {
+    if (task.can_resume) Object.assign(task, { status: "paused", can_retry: false });
+  }
 }
 
 async function pollOnce() {
   const { batches } = await api("/api/batches");
+  batches.forEach(recovery);
   const present = new Set(batches.map(batch => batch.id));
   update(s => {
     s.batches = batches;
@@ -116,6 +127,7 @@ async function fetchBatch(id) {
   try {
     const snapshot = await api(`/api/batch/${encodeURIComponent(id)}`);
     if (!state.batches.some(batch => batch.id === id)) return;
+    recovery(snapshot);
     update(s => {
       s.snapshots.set(id, snapshot);
       s.stale.delete(id);
@@ -162,7 +174,24 @@ export function allTasks() {
   return tasks;
 }
 
+export async function moveTask(task, target, after) {
+  if (state.busy || !target || !task.can_move || !target.can_move || task.status !== target.status) return;
+  update(s => { s.busy = true; });
+  try {
+    await api(`/api/batch/${encodeURIComponent(task.batch_id)}/task/${encodeURIComponent(task.id)}/move`,
+      { target: target.id, after });
+  } finally {
+    await poll;
+    update(s => {
+      s.busy = false;
+      for (const batch of s.batches) if (batch.paused || batch.queued) s.stale.add(batch.id);
+    });
+    await refresh();
+  }
+}
+
 export async function runAction(action, tasks) {
+  if (action === "resume") tasks = [...tasks].sort((a, b) => a.queue_order - b.queue_order);
   await poll;
   update(s => { s.busy = true; });
   let succeeded = 0;
@@ -219,6 +248,7 @@ export const planOutput = options => api("/api/output-plan", options);
 export function previewLinks(inputs, { media_type, audio_format, subtitle_options, output_options }, reuse) {
   const body = { inputs };
   if (media_type === "audio") Object.assign(body, { media_type, audio_format });
+  if (media_type === "subtitle") body.media_type = media_type;
   if (subtitle_options && Object.values(subtitle_options).some(Boolean)) body.subtitle_options = subtitle_options;
   if (output_options) body.output_options = output_options;
   if (reuse) body.reuse_preview_id = reuse;

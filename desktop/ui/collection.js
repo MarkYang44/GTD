@@ -112,8 +112,11 @@ export function renderCollection() {
   $("collection-truncated").hidden = !result.truncated;
   $("collection-search").value = preview.query;
   $("collection-search").closest(".search-field").hidden = result.entries.length < 8;
-  const summary = [t(options.media_type === "audio" ? "audio" : "video")];
+  const summary = [t(options.media_type || "video")];
+  const profile = options.output_options || {};
+  if (profile.end) summary.push(profile.start + " – " + profile.end);
   if (options.media_type === "audio") summary.push(t(`formatLabel_${options.audio_format}`));
+  else if (options.media_type === "subtitle") summary.push(["SRT", profile.language, profile.secondary].filter(Boolean).join(" · "));
   else if (options.output_options) summary.push(outputSummary(options.output_options, t));
   if (options.subtitle_options?.subtitles) summary.push(t(options.subtitle_options.automatic ? "summaryAutomatic" : "summarySubtitles"));
   if (options.subtitle_options?.danmaku) summary.push(t("summaryDanmaku"));

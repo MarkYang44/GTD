@@ -53,7 +53,7 @@ BRIDGE = r"""
           error_code: 'INVALID_REQUEST', message: '模板不能包含路径 / Use a filename without paths.',
         });
         const sample = !entry_id;
-        const variants = sample || media_type === 'audio' ? [] : [
+        const variants = sample || media_type !== 'video' ? [] : [
           {resolution:'3840×2160', codec:'av1', quality:'2160p', fps:60, bytes:1264000000},
           {resolution:'1920×1080', codec:'h264', quality:'1080p', fps:30, bytes:324800000},
           {resolution:'1280×720', codec:'vp9', quality:'720p', fps:30, bytes:129600000},
@@ -62,9 +62,12 @@ BRIDGE = r"""
         const variant = allowed.find(v => v.codec === options.codec) || allowed[0];
         const fields = {index:entry_id === 'two' ? '002':'001', uploader:'Studio', title:sample ? 'Ocean Light' : 'Kyoto Walk',
                         quality:variant?.quality || '1080p', codec:'H.264', platform:'YouTube'};
-        const ext = media_type === 'audio' ? audio_format : subtitle_options?.subtitles ? 'mkv' : 'mp4';
+        const ext = media_type === 'subtitle' ? 'srt' : media_type === 'audio' ? audio_format : subtitle_options?.subtitles ? 'mkv' : 'mp4';
         const filename = (options.template || '{title}').replace(/\{(\w+)\}/g, (_, k) => fields[k] || 'NA') + '.' + ext;
         return {sample, filename, variants, variant, unavailable:Boolean(variants.length && !variant),
+                duration: sample ? null : 152.5,
+                chapters: sample ? [] : [{title:'Opening',start:0,end:12.5},{title:'Garden walk',start:12.5,end:72.75}],
+                languages: sample ? [] : [{code:'en',automatic:false},{code:'zh-hans',automatic:true}],
                 codec_fallback:Boolean(variant && options.codec && variant.codec !== options.codec)};
       }
       case '/api/preview':
@@ -142,6 +145,7 @@ RICH_BRIDGE = r"""
     const count = status => batch.tasks.filter(task => status.includes(task.status)).length;
     const {tasks, ...rest} = batch;
     return {...rest, total: tasks.length, active: count(['running']), queued: count(['queued']), completed: count(['completed']),
+      paused: count(['paused']), recoverable: tasks.filter(t => t.can_resume).length,
       failed: count(['failed']), cancelled: count(['cancelled']), all_done: !count(['running', 'queued'])};
   };
   window.calls = [];
@@ -156,12 +160,20 @@ RICH_BRIDGE = r"""
     if (args.path === '/api/batches') return {batches: batches.map(summary)};
     if (args.path.startsWith('/api/batch/')) {
       const batch = batches.find(item => item.id === args.path.split('/')[3]);
+      if (args.path.endsWith('/move')) {
+        const tasks = batch.tasks;
+        const [item] = tasks.splice(tasks.findIndex(t => t.id === args.path.split('/')[5]), 1);
+        tasks.splice(tasks.findIndex(t => t.id === args.body.target) + Number(args.body.after), 0, item);
+        tasks.forEach((task, i) => task.queue_order = i + 1);
+      }
       return {...summary(batch), tasks: structuredClone(batch.tasks)};
     }
     if (args.path === '/api/desktop/batch-action') {
       for (const ref of args.body.tasks) {
         const task = batches.find(item => item.id === ref.batch_id).tasks.find(item => item.id === ref.task_id);
-        Object.assign(task, {status: 'queued', error: null, can_retry: false, can_cancel: true});
+        const pause = args.body.action === 'pause';
+        Object.assign(task, {status: pause ? 'paused' : 'queued', error: null, can_retry: false, can_cancel: true,
+                            can_resume:pause, can_pause:!pause, can_move:true});
       }
       return {succeeded: args.body.tasks.length, errors: []};
     }
@@ -169,6 +181,19 @@ RICH_BRIDGE = r"""
   }}};
 })();
 """
+
+
+RECOVERY_BRIDGE = RICH_BRIDGE.replace("const batches = [live, old];", """
+  const [running, queued] = live.tasks;
+  running.can_pause = true;
+  Object.assign(queued, {can_pause:true, can_move:true});
+  const paused = {...queued, status:'paused', can_pause:false, can_resume:true};
+  live.tasks = [running, queued, {...queued,id:'next',title:'Evening walk'},
+    {...paused,id:'stopped',title:'A day in the hills',status:'failed',can_retry:true,error:{error_code:'INTERRUPTED'}},
+    {...paused,id:'paused',title:'Lakeside garden'}];
+  live.tasks.forEach((task,i) => task.queue_order = i + 1);
+  const batches = [live];
+""")
 
 
 BULK_BRIDGE = RICH_BRIDGE.replace("const batches = [live, old];", """
@@ -248,6 +273,75 @@ class DesktopWorkspaceTest(unittest.TestCase):
 
     def call_body(self, path, page=None):
         return (page or self.page).evaluate("(path) => window.calls.findLast(call => call.args.path === path).args.body", path)
+
+    def test_media_selector_never_wraps_at_common_window_sizes(self):
+        page = self.page
+        page.wait_for_selector("#status-dot[data-connection=ready]")
+        for width in (1440, 1220, 1160, 980, 768, 680, 390):
+            page.set_viewport_size({"width":width, "height":805})
+            labels = page.locator("#composer-media label")
+            self.assertEqual(labels.count(), 3)
+            tops = labels.evaluate_all("items => items.map(n => n.getBoundingClientRect().top)")
+            self.assertLessEqual(max(tops) - min(tops), 1, width)
+
+    def test_inspect_chapter_and_clip_is_one_off(self):
+        page = self.page
+        page.fill("#composer-links", "https://youtube.test/day")
+        page.click("#composer-output")
+        page.click("#output-inspect")
+        page.check('[data-part="clip"]')
+        page.select_option('[data-part="chapter"]', "1")
+        expect(page.locator('[data-part="start"]')).to_have_value("00:12.5")
+        expect(page.locator('[data-part="end"]')).to_have_value("01:12.75")
+        page.click("#output-apply")
+        expect(page.locator("#clear-clip")).to_be_visible()
+        page.click("#composer-submit")
+        expect(page.locator("#composer-links")).to_have_value("")
+        body = self.call_body("/api/download")
+        self.assertEqual(body["output_options"], {"start": "00:12.5", "end": "01:12.75"})
+        self.assertEqual(body["speed_mode"], "standard")
+        expect(page.locator("#clear-clip")).to_be_hidden()
+
+    def test_subtitle_only_language_pair(self):
+        page = self.page
+        page.set_viewport_size({"width": 680, "height": 550})
+        page.fill("#composer-links", "https://youtube.test/day")
+        page.click('#composer-media label:has([value="subtitle"])')
+        page.click("#composer-output")
+        page.click("#output-inspect")
+        expect(page.locator('[data-part="language"] option')).to_have_count(3)
+        expect(page.locator('[data-part="secondary"]')).to_be_disabled()
+        page.select_option('[data-part="language"]', "en")
+        page.select_option('[data-part="secondary"]', "zh-hans")
+        expect(page.locator("#template-example")).to_contain_text(".srt")
+        page.click("#output-apply")
+        page.click("#composer-submit")
+        expect(page.locator("#composer-links")).to_have_value("")
+        for path in ("/api/preview", "/api/download"):
+            body = self.call_body(path)
+            self.assertEqual(body["media_type"], "subtitle")
+            self.assertEqual(body["output_options"], {"language":"en", "secondary":"zh-hans"})
+            self.assertNotIn("subtitle_options", body)
+
+    def test_recovery_reorder_and_batch_actions(self):
+        page = self.open(RECOVERY_BRIDGE)
+        rows = page.locator('#downloads-list .task-main[draggable="true"]')
+        expect(rows).to_have_count(4)
+        expect(rows.first).to_contain_text("Waiting clip")
+        rows.first.press("Alt+ArrowDown")
+        expect(rows.first).to_contain_text("Evening walk")
+        self.assertEqual(self.call_body("/api/batch/live/task/wait/move", page), {"target":"next", "after":True})
+        rows.nth(1).drag_to(rows.first, target_position={"x": 35, "y": 3})
+        expect(rows.first).to_contain_text("Waiting clip")
+        page.get_by_role("button", name="Pause all", exact=True).click()
+        expect(rows).to_have_count(5)
+        self.assertEqual(self.call_body("/api/desktop/batch-action", page)["action"], "pause")
+        self.assertFalse(page.evaluate("window.calls.some(c => c.args?.path === '/api/desktop/cookie-check')"))
+        page.get_by_role("button", name="Resume all", exact=True).click()
+        expect(page.get_by_role("button", name="Resume all", exact=True)).to_have_count(0)
+        body = self.call_body("/api/desktop/batch-action", page)
+        self.assertEqual(body["action"], "resume")
+        self.assertEqual([row["task_id"] for row in body["tasks"]], ["run", "wait", "next", "stopped", "paused"])
 
     def test_output_inspect_apply_and_submit_with_cookie_gate(self):
         page = self.page
@@ -356,7 +450,7 @@ class DesktopWorkspaceTest(unittest.TestCase):
         self.assertEqual(self.call_body("/api/desktop/settings")["presets"], [])
         page.keyboard.press("Escape")
         expect(page.locator("#composer-output")).to_be_focused()
-        expect(page.locator("#composer-output")).to_contain_text("Best quality")
+        expect(page.locator("#composer-output")).to_contain_text("Quality & clips")
         expect(page.locator("#composer-links")).to_have_value("https://youtube.test/watch?list=demo")
         self.assertFalse(page.evaluate("window.calls.some(c => c.args.path === '/api/download')"))
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 import math
 import re
 
+from media_sections import normalize_section
+
 QUALITIES = ("best", "4320p", "2160p", "1440p", "1080p", "720p", "480p", "360p", "240p", "144p")
 CODECS = {"h264": "H.264", "hevc": "HEVC", "vp9": "VP9", "av1": "AV1"}
 TOKEN = re.compile(r"\{(title|id|uploader|platform|date|index|quality|codec)\}")
@@ -14,7 +16,7 @@ def normalize_output(value=None, media_type="video"):
     """Omit default choices so old history and default submissions still compare equal."""
     if value is None:
         return {}
-    if not isinstance(value, dict) or value.keys() - {"quality", "codec", "template"}:
+    if not isinstance(value, dict) or value.keys() - {"quality", "codec", "template", "start", "end", "language", "secondary"}:
         raise ValueError("下载选项无效 / Invalid output options.")
     quality, codec = value.get("quality", "best"), value.get("codec", "auto")
     if quality not in QUALITIES or not isinstance(codec, str) or codec not in ("auto", *CODECS):
@@ -26,6 +28,7 @@ def normalize_output(value=None, media_type="video"):
         result["codec"] = codec
     if result and media_type != "video":
         raise ValueError("画质和视频编码仅适用于视频 / Quality and codec require video.")
+    result.update(normalize_section(value, media_type))
     template = value.get("template", "")
     if not isinstance(template, str) or len(template) > 120 or INVALID_NAME.search(template):
         raise ValueError("命名模板不能含路径或非法字符，最多 120 字符 / Use a filename of up to 120 characters without paths.")

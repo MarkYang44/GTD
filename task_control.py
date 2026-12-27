@@ -7,7 +7,9 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections import Counter
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -95,19 +97,19 @@ class TaskManager:
         self._directory_preparer = directory_preparer
         self._max_batches = max_batches
         self._lock = threading.RLock()
+        self._drained = threading.Condition(self._lock)
         self._executor = ThreadPoolExecutor(
             max_workers=max_workers,
             thread_name_prefix="media-download",
         )
-        self._bilibili_executor = ThreadPoolExecutor(
-            max_workers=max_bilibili,
-            thread_name_prefix="bilibili-download",
-        )
-        self._instagram_executor = ThreadPoolExecutor(
-            max_workers=max_instagram,
-            thread_name_prefix="instagram-download",
-        )
-        self._global_slots = threading.BoundedSemaphore(max_workers)
+        # Keep waiting work here, not inside an executor, so reordering, pausing
+        # or a saturated platform never ties up a global worker.
+        self._max_workers = max_workers
+        self._limits = {"bilibili": max_bilibili, "instagram": max_instagram}
+        self._running = Counter()
+        self._pending: list[tuple[str, TaskState]] = []
+        self._order = 0
+        self._stopping = False
         self._batches: dict[str, BatchState] = {}
         self._tokens: dict[str, CancellationToken] = {}
         self._futures: dict[str, Future] = {}
@@ -115,6 +117,7 @@ class TaskManager:
         self._version_reservations: dict[str, set[int]] = {}
         self._logger = logger if logger is not None else get_download_logger()
         self._history_store = history_store
+        self._deferred_saves: set[str] | None = None
         if history_store is not None:
             self._restore_history_locked()
 
@@ -147,6 +150,8 @@ class TaskManager:
         resolved_download_dir = str(prepared_dir)
 
         with self._lock:
+            if self._stopping:
+                raise ValueError("下载服务正在退出")
             if guard_active:
                 active = self._matches_locked(media_type, audio_format, subtitle_options, output_options, active_only=True)
                 if any(media_key(seed.platform, seed.url, seed.carousel_index) in active for seed in entries):
@@ -171,6 +176,9 @@ class TaskManager:
                     for key in ("quality", "codec"):
                         if "{" + key + "}" in output_options["template"]:
                             version_key += "\x1f" + output_options.get(key, "")
+                for field in ("start", "end", "language", "secondary"):
+                    if field in output_options:
+                        version_key += "\x1f" + output_options[field]
                 output_version = self._reserve_version_locked(version_key)
                 tasks.append(
                     self._new_task(
@@ -219,7 +227,7 @@ class TaskManager:
             for task in batch["tasks"]:
                 if task["platform"] == "local" or not same_output(task, media_type, audio_format, subtitles, output_options):
                     continue
-                if task["status"] not in self.TERMINAL_STATES:
+                if task["status"] not in self.TERMINAL_STATES or self._recoverable(task):
                     path = None
                 elif not active_only and task["status"] == "completed":
                     path = (task.get("result") or {}).get("filepath") or ""
@@ -236,20 +244,14 @@ class TaskManager:
     def list_batches(self) -> list[dict[str, object]]:
         """Newest-first summaries without task payloads."""
         with self._lock:
-            summaries = []
-            for batch in sorted(self._batches.values(), key=lambda item: item["created_at"], reverse=True):
-                summary = self._public_batch(batch)
-                summary.pop("tasks")
-                summary["created_at"] = batch["created_at"]
-                summaries.append(summary)
-            return summaries
+            return [self._summary(batch) for batch in reversed(self._batches.values())]
 
     def cleanup_inputs(self, platform: str, cleanup: Callable) -> None:
         """Keep queued/running inputs protected while an input store expires files."""
         with self._lock:
             active = {str(task["url"]) for batch in self._batches.values()
                       for task in batch["tasks"] if task["platform"] == platform
-                      and task["status"] not in self.TERMINAL_STATES}
+                      and (task["status"] not in self.TERMINAL_STATES or self._recoverable(task))}
             cleanup(active)
 
     def snapshot(self, batch_id: str) -> dict[str, object]:
@@ -257,87 +259,149 @@ class TaskManager:
             batch = self._require_batch(batch_id)
             return self._public_batch(batch)
 
-    def cancel(self, batch_id: str, task_id: str) -> dict[str, object]:
+    @staticmethod
+    def _recoverable(task):
+        return task["status"] == "paused" or (
+            task["status"] == "failed" and (task.get("error") or {}).get("error_code") == "INTERRUPTED"
+        )
+
+    def cancel(self, batch_id: str, task_id: str):
+        return self._stop(batch_id, task_id, pause=False)
+
+    def pause(self, batch_id: str, task_id: str):
+        return self._stop(batch_id, task_id, pause=True)
+
+    def _stop(self, batch_id, task_id, *, pause):
         with self._lock:
             task = self._require_task(batch_id, task_id)
             status = task["status"]
             if status == "running_uninterruptible":
-                raise ValueError("aria2c 极速任务不可取消，请等待下载完成")
-            if status in self.TERMINAL_STATES:
-                raise ValueError("当前任务状态不可取消")
-
-            token = self._tokens[task_id]
-            token.cancel()
-            task["cancel_requested"] = True
-            if status == "queued":
-                task["status"] = "cancelled"
-                future = self._futures.get(task_id)
-                if future:
-                    future.cancel()
-                log_download_event(
-                    self._logger,
-                    "cancelled",
-                    batch_id=batch_id,
-                    task_id=task_id,
-                    platform=task["platform"],
-                    attempt_number=task["attempt_count"],
-                )
-                self._release_execution_handles_locked(task_id)
-                self._prune_locked()
+                raise ValueError("aria2c 极速任务不可取消或暂停，请等待下载完成")
+            if status not in ("running", "queued") and (pause or not self._recoverable(task)):
+                raise ValueError("当前任务无法暂停或取消")
+            if task.get("cancel_requested") or task.get("pause_requested"):
+                raise ValueError("正在停止任务")
+            token = self._tokens.get(task_id)
+            if token:
+                token.cancel()
+            if status == "running":
+                task["pause_requested" if pause else "cancel_requested"] = True
             else:
-                log_download_event(
-                    self._logger,
-                    "cancel_requested",
-                    batch_id=batch_id,
-                    task_id=task_id,
-                    platform=task["platform"],
-                    attempt_number=task["attempt_count"],
-                )
+                self._pending = [pair for pair in self._pending if pair[1] is not task]
+                if not self._pending:
+                    self._drained.notify_all()
+                task.update(status="paused" if pause else "cancelled", error=None)
+                self._release_execution_handles_locked(task_id)
+            log_download_event(self._logger, ("pause_requested" if pause else "cancel_requested")
+                               if status == "running" else task["status"], batch_id=batch_id,
+                               task_id=task_id, platform=task["platform"], attempt_number=task["attempt_count"])
             self._persist_batch_locked(batch_id)
+            self._prune_locked()
             return self._public_task(task)
 
-    def retry(self, batch_id: str, task_id: str) -> dict[str, object]:
+    def suspend(self) -> None:
+        """Freeze dispatch first. Persist user intent even if a worker is killed before it exits."""
+        with self._lock, self._group_history():
+            if self._stopping:
+                return
+            self._stopping = True
+            self._pending.clear()
+            self._drained.notify_all()
+            for batch_id, batch in self._batches.items():
+                changed = False
+                for task in batch["tasks"]:
+                    if task["status"] == "queued":
+                        task["status"] = "paused"
+                    elif task["status"] in self.ACTIVE_STATES and not task.get("cancel_requested"):
+                        task["pause_requested"] = True
+                    else:
+                        continue
+                    changed = True
+                    if token := self._tokens.get(task["id"]):
+                        token.cancel()
+                        if task["status"] == "paused":
+                            self._release_execution_handles_locked(task["id"])
+                if changed:
+                    self._persist_batch_locked(batch_id)
+
+    def move(self, batch_id, task_id, target_id, after=False):
+        """Move relative to a still-waiting task, including across batches."""
         with self._lock:
             task = self._require_task(batch_id, task_id)
-            if task["status"] not in {"failed", "cancelled"}:
+            paused = self._recoverable(task)
+            items = self._pending
+            if paused:
+                items = sorted(((b, t) for b, batch in self._batches.items() for t in batch["tasks"]
+                                if self._recoverable(t)), key=lambda pair: pair[1]["queue_order"])
+            ids = [entry["id"] for _, entry in items]
+            if (task_id not in ids or target_id not in ids or task_id == target_id
+                    or type(after) is not bool):
+                raise ValueError("排队顺序已变化，请刷新后重试")
+            slots = [entry["queue_order"] for _, entry in items]
+            item = items.pop(ids.index(task_id))
+            ids.remove(task_id)
+            items.insert(ids.index(target_id) + int(after), item)
+            changed = set()
+            for (key, entry), order in zip(items, slots):
+                if entry["queue_order"] != order:
+                    entry["queue_order"] = order
+                    changed.add(key)
+            self._persist_batch_locked(*changed)
+            return self._public_task(task)
+
+    def resume(self, batch_id: str, task_id: str):
+        return self._requeue(batch_id, task_id, resume=True)
+
+    def retry(self, batch_id: str, task_id: str):
+        return self._requeue(batch_id, task_id, resume=False)
+
+    def _requeue(self, batch_id, task_id, *, resume):
+        with self._lock:
+            task = self._require_task(batch_id, task_id)
+            if self._stopping:
+                raise ValueError("下载服务正在退出")
+            if resume:
+                if not self._recoverable(task):
+                    raise ValueError("当前任务状态不可恢复")
+            elif task["status"] not in {"failed", "cancelled"}:
                 raise ValueError("当前任务状态不可重试")
-            error = task.get("error")
-            if (
-                task["status"] == "failed"
-                and isinstance(error, dict)
-                and not error.get("retryable")
-            ):
+            elif task["status"] == "failed" and task.get("error") and not task["error"].get("retryable"):
                 raise ValueError("该错误不支持重试")
+            if not self._recoverable(task):
+                task["queue_order"] = self._next_order()
             self._prepare_restored_task_locked(task)
-            task.update(
-                {
-                    "status": "queued",
-                    "error": None,
-                    "result": None,
-                    "progress": None,
-                    "cancel_requested": False,
-                }
-            )
+            task.update(status="queued", error=None, result=None, progress=None,
+                        cancel_requested=False, pause_requested=False)
             self._clear_progress_fields(task)
-            log_download_event(
-                self._logger,
-                "retry",
-                batch_id=batch_id,
-                task_id=task_id,
-                platform=task["platform"],
-                attempt_number=task["attempt_count"] + 1,
-            )
+            log_download_event(self._logger, "resume" if resume else "retry", batch_id=batch_id,
+                               task_id=task_id, platform=task["platform"], attempt_number=task["attempt_count"] + 1)
             self._persist_batch_locked(batch_id)
             self._submit_locked(batch_id, task)
             return self._public_task(task)
 
+    def batch_action(self, action, targets):
+        operation = {"cancel": self.cancel, "retry": self.retry, "redownload": self.redownload,
+                     "pause": self.pause, "resume": self.resume}[action]
+        errors = []
+        with self._lock, self._group_history():
+            if action == "resume":
+                orders = {t["id"]: t["queue_order"] for b in self._batches.values() for t in b["tasks"]}
+                targets = sorted(targets, key=lambda pair: orders.get(pair[1], 0))
+            for batch_id, task_id in targets:
+                try:
+                    operation(batch_id, task_id)
+                except (ValueError, KeyError) as error:
+                    errors.append(dict(batch_id=batch_id, task_id=task_id, message=str(error).strip("'")))
+        return errors
+
     def retry_failed(self, batch_id: str) -> dict[str, object]:
-        with self._lock:
+        with self._lock, self._group_history():
             batch = self._require_batch(batch_id)
             task_ids = [
                 task["id"]
                 for task in batch["tasks"]
                 if task["status"] == "failed"
+                and not self._recoverable(task)
                 and isinstance(task.get("error"), dict)
                 and task["error"].get("retryable")
             ]
@@ -348,6 +412,8 @@ class TaskManager:
     def redownload(self, batch_id: str, task_id: str) -> dict[str, object]:
         with self._lock:
             batch = self._require_batch(batch_id)
+            if self._stopping:
+                raise ValueError("下载服务正在退出")
             source = self._require_task(batch_id, task_id)
             if source["status"] != "completed":
                 raise ValueError("仅已完成任务可以重新下载")
@@ -400,24 +466,20 @@ class TaskManager:
             return self._public_task(task)
 
     def wait_for_idle(self, timeout: float = 5) -> bool:
-        deadline = time.monotonic() + timeout
-        while True:
-            with self._lock:
-                busy = any(
-                    task["status"] not in self.TERMINAL_STATES
-                    for batch in self._batches.values()
-                    for task in batch["tasks"]
-                )
-            if not busy:
-                return True
-            if time.monotonic() >= deadline:
-                return False
-            time.sleep(0.01)
+        with self._drained:
+            return self._drained.wait_for(lambda: not self._pending and not any(self._running.values()), timeout)
 
     def shutdown(self, wait: bool = True) -> None:
+        if wait:
+            with self._drained:
+                self._drained.wait_for(lambda: not self._pending)
+        else:
+            self.suspend()
         self._executor.shutdown(wait=wait)
-        self._bilibili_executor.shutdown(wait=wait)
-        self._instagram_executor.shutdown(wait=wait)
+
+    def _next_order(self):
+        self._order += 1
+        return self._order
 
     def _new_task(
         self,
@@ -436,6 +498,7 @@ class TaskManager:
         return {
             "id": uuid.uuid4().hex,
             "index": index,
+            "queue_order": self._next_order(),
             "platform": seed.platform,
             "url": seed.url,
             "title": seed.title,
@@ -462,39 +525,39 @@ class TaskManager:
             "cancel_requested": False,
         }
 
-    def _submit_locked(
-        self,
-        batch_id: str,
-        task: TaskState,
-    ) -> None:
-        task_id = str(task["id"])
-        generation = self._generations.get(task_id, 0) + 1
-        self._generations[task_id] = generation
-        token = CancellationToken()
-        self._tokens[task_id] = token
-        if task["platform"] == "bilibili":
-            executor = self._bilibili_executor
-        elif task["platform"] == "instagram":
-            executor = self._instagram_executor
-        else:
-            executor = self._executor
-        self._futures[task_id] = executor.submit(
-            self._execute,
-            batch_id,
-            task_id,
-            generation,
-            token,
-        )
+    def _submit_locked(self, batch_id: str, task: TaskState):
+        self._pending.append((batch_id, task))
+        if len(self._pending) > 1 and task["queue_order"] < self._pending[-2][1]["queue_order"]:
+            self._pending.sort(key=lambda pair: pair[1]["queue_order"])
+        self._dispatch_locked()
 
-    def _execute(
-        self,
-        batch_id: str,
-        task_id: str,
-        generation: int,
-        token: CancellationToken,
-    ) -> None:
-        with self._global_slots:
+    def _dispatch_locked(self):
+        while self._pending and not self._stopping and sum(self._running.values()) < self._max_workers:
+            for index, (batch_id, task) in enumerate(self._pending):
+                platform = task["platform"]
+                if self._running[platform] < self._limits.get(platform, self._max_workers):
+                    break
+            else:
+                return
+            self._pending.pop(index)
+            self._running[platform] += 1
+            task_id = task["id"]
+            generation = self._generations.get(task_id, 0) + 1
+            self._generations[task_id] = generation
+            token = self._tokens[task_id] = CancellationToken()
+            self._futures[task_id] = self._executor.submit(
+                self._execute, platform, batch_id, task_id, generation, token,
+            )
+        if not self._pending:
+            self._drained.notify_all()
+
+    def _execute(self, platform, batch_id, task_id, generation, token):
+        try:
             self._run_attempt(batch_id, task_id, generation, token)
+        finally:
+            with self._lock:
+                self._running[platform] -= 1
+                self._dispatch_locked()
 
     def _run_attempt(
         self,
@@ -507,7 +570,7 @@ class TaskManager:
             if self._generations.get(task_id) != generation:
                 return
             task = self._require_task(batch_id, task_id)
-            if task["status"] == "cancelled" or token.cancelled:
+            if task["status"] != "queued" or token.cancelled:
                 return
             task["status"] = "running"
             task["attempt_count"] += 1
@@ -550,7 +613,7 @@ class TaskManager:
                 if self._generations.get(task_id) != generation:
                     return
                 current = self._require_task(batch_id, task_id)
-                if current["status"] in self.TERMINAL_STATES:
+                if current["status"] not in self.ACTIVE_STATES:
                     return
                 if event == "mode":
                     self._apply_mode_event(current, data, token)
@@ -650,6 +713,8 @@ class TaskManager:
             task = self._require_task(batch_id, task_id)
             if task["status"] in self.TERMINAL_STATES:
                 return
+            if status != "completed" and task.pop("pause_requested", False):
+                status = "paused"
             attempt = task["attempts"][-1]
             attempt["status"] = status
             attempt["finished_at"] = time.time()
@@ -700,6 +765,8 @@ class TaskManager:
                             filepath,
                             output_version,
                         )
+            elif status == "paused":
+                task["error"] = None
             else:
                 if error is None:
                     raise ValueError("终止失败任务时必须提供错误")
@@ -712,34 +779,33 @@ class TaskManager:
                 )
             task["status"] = status
             task["cancel_requested"] = False
+            task.pop("pause_requested", None)
             self._clear_progress_fields(task)
             log_download_event(self._logger, status, **event_fields)
             self._release_execution_handles_locked(task_id)
             self._persist_batch_locked(batch_id)
             self._prune_locked()
 
-    def _public_batch(self, batch: BatchState) -> dict[str, object]:
-        tasks = [self._public_task(task) for task in batch["tasks"]]
-        counts = {
-            "active": sum(task["status"] in self.ACTIVE_STATES for task in tasks),
-            "queued": sum(task["status"] == "queued" for task in tasks),
-            "completed": sum(task["status"] == "completed" for task in tasks),
-            "failed": sum(task["status"] == "failed" for task in tasks),
-            "cancelled": sum(task["status"] == "cancelled" for task in tasks),
-        }
+    def _summary(self, batch: BatchState) -> dict[str, object]:
+        tasks = batch["tasks"]
+        counts = Counter(task["status"] for task in tasks)
         return {
             "id": batch["id"],
+            "created_at": batch["created_at"],
             "media_type": batch["media_type"],
             "audio_format": batch["audio_format"],
             "speed_mode": batch["speed_mode"],
             "download_dir": batch.get("download_dir"),
             "subtitle_options": deepcopy(batch.get("subtitle_options", {})),
             "total": len(tasks),
-            **counts,
-            "all_done": bool(tasks)
-            and all(task["status"] in self.TERMINAL_STATES for task in tasks),
-            "tasks": tasks,
+            "active": sum(counts[s] for s in self.ACTIVE_STATES),
+            "recoverable": sum(self._recoverable(t) for t in tasks),
+            **{key: counts[key] for key in ("queued", "paused", "completed", "failed", "cancelled")},
+            "all_done": bool(tasks) and counts.keys() <= self.TERMINAL_STATES,
         }
+
+    def _public_batch(self, batch: BatchState) -> dict[str, object]:
+        return {**self._summary(batch), "tasks": [self._public_task(task) for task in batch["tasks"]]}
 
     def _public_task(self, task: TaskState) -> dict[str, object]:
         status = task["status"]
@@ -755,9 +821,12 @@ class TaskManager:
             }
         }
         public["attempts"] = deepcopy(task["attempts"][-MAX_PUBLIC_ATTEMPTS:])
-        public["can_cancel"] = status == "queued" or (
-            status == "running" and not task["cancel_requested"]
+        public["can_resume"] = self._recoverable(task)
+        public["can_pause"] = status in ("queued", "running") and not (
+            task.get("cancel_requested") or task.get("pause_requested")
         )
+        public["can_cancel"] = public["can_pause"] or public["can_resume"]
+        public["can_move"] = public["can_resume"] or (status == "queued" and task["id"] not in self._tokens)
         error = task.get("error")
         public["can_retry"] = status == "cancelled" or (
             status == "failed"
@@ -791,7 +860,7 @@ class TaskManager:
                     batch_id
                     for batch_id, batch in self._batches.items()
                     if all(
-                        task["status"] in self.TERMINAL_STATES
+                        task["status"] in self.TERMINAL_STATES and not self._recoverable(task)
                         for task in batch["tasks"]
                     )
                 ),
@@ -812,13 +881,31 @@ class TaskManager:
                 self._generations.pop(task_id, None)
             self._rebuild_version_reservations_locked()
 
-    def _persist_batch_locked(self, batch_id: str) -> None:
-        if self._history_store is not None and batch_id in self._batches:
-            try:
-                self._history_store.save_batch(self._batches[batch_id])
-            except (sqlite3.Error, OSError):
-                # A full or temporarily locked disk must not strand live tasks.
-                self._logger.warning("Could not save local task history")
+    @contextmanager
+    def _group_history(self):
+        """The manager lock keeps workers out until the bulk edit is committed."""
+        self._deferred_saves = set()
+        try:
+            yield
+        finally:
+            changed, self._deferred_saves = self._deferred_saves, None
+            self._persist_batch_locked(*changed)
+
+    def _persist_batch_locked(self, *ids: str) -> None:
+        if not self._history_store or not ids:
+            return
+        if self._deferred_saves is not None:
+            self._deferred_saves.update(ids)
+            return
+        batches = [self._batches[key] for key in ids if key in self._batches]
+        try:
+            if len(batches) == 1:
+                self._history_store.save_batch(batches[0])
+            elif batches:
+                self._history_store.save_batches(batches)
+        except (sqlite3.Error, OSError):
+            # A full or temporarily locked disk must not strand live tasks.
+            self._logger.warning("Could not save local task history")
 
     def _prepare_restored_task_locked(self, task: TaskState) -> None:
         if task.get("_prepared_output_dir") is None:
@@ -828,12 +915,26 @@ class TaskManager:
             task["download_dir"] = str(prepared)
 
     def _restore_history_locked(self) -> None:
+        changes = []
         for batch in self._history_store.load_batches():
+            changed = False
             for task in batch["tasks"]:
                 task["_prepared_output_dir"] = None
                 task["progress"] = None
-                task["cancel_requested"] = False
-                if task["status"] not in self.TERMINAL_STATES:
+                if "queue_order" not in task:
+                    task["queue_order"] = self._next_order()
+                    changed = True
+                self._order = max(self._order, task["queue_order"])
+                cancelled = task.pop("cancel_requested", False)
+                paused = task.pop("pause_requested", False)
+                if task["status"] in self.ACTIVE_STATES and (cancelled or paused):
+                    changed = True
+                    task["status"] = "cancelled" if cancelled else "paused"
+                    for attempt in task["attempts"]:
+                        if attempt["status"] in self.ACTIVE_STATES:
+                            attempt.update(status=task["status"], finished_at=time.time())
+                elif task["status"] in (*self.ACTIVE_STATES, "queued"):
+                    changed = True
                     error = {
                         "error_code": "INTERRUPTED",
                         "message": "服务停止，任务已中断",
@@ -843,10 +944,12 @@ class TaskManager:
                     task["status"] = "failed"
                     task["error"] = error
                     for attempt in task["attempts"]:
-                        if attempt["status"] not in self.TERMINAL_STATES:
+                        if attempt["status"] in self.ACTIVE_STATES:
                             attempt.update(status="failed", finished_at=time.time(), error=deepcopy(error))
             self._batches[batch["id"]] = batch
-            self._persist_batch_locked(batch["id"])
+            if changed:
+                changes.append(batch["id"])
+        self._persist_batch_locked(*changes)
         self._rebuild_version_reservations_locked()
         self._prune_locked()
 

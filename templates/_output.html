@@ -5,8 +5,8 @@
 {% macro output_controls(kind) %}
 <div class="output-controls">
   <button class="output-open" id="{{ kind }}OpenOutput" type="button" aria-haspopup="dialog" aria-controls="{{ kind }}Output">
-    {% if kind == "video" %}{{ text("画质、命名与预设", "Quality, naming and presets") }}
-    {% else %}{{ text("命名与预设", "Naming and presets") }}{% endif %}
+    {% if kind == "video" %}{{ text("画质、片段、字幕与预设", "Quality, clips, subtitles and presets") }}
+    {% else %}{{ text("片段、命名与预设", "Clips, naming and presets") }}{% endif %}
     <span class="output-badge" id="{{ kind }}OutputBadge"></span>
     <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m8 5 5 5-5 5"/></svg>
   </button>
@@ -15,13 +15,13 @@
     {% if kind == "video" %}{{ text("视频下载选项", "Video options") }}
     {% else %}{{ text("音频下载选项", "Audio options") }}{% endif %}
   </h2>
-  <fieldset class="output-options" id="{{ kind }}OutputFields">
-    <legend class="visually-hidden">{{ text("下载选项", "Download options") }}</legend>
+  <div class="output-options" id="{{ kind }}OutputFields" role="group" aria-labelledby="{{ kind }}OutputTitle">
     <label class="output-label">{{ text("本机预设", "Browser presets") }}
       <select id="{{ kind }}Preset"></select>
     </label>
     {% if kind == "video" %}
-    <div class="output-fields">
+    <label class="check"><input type="checkbox" id="videoSrt">{{ text("仅导出 SRT 字幕", "Export SRT only") }}</label>
+    <div class="output-fields" id="videoFormats">
       <label class="output-label">{{ text("画质上限", "Quality limit") }}
         <select id="videoQuality">
           <option value="best"></option>
@@ -40,8 +40,14 @@
         </select>
       </label>
     </div>
-    <p class="field-hint">{{ text("在上限内优先选取指定编码，缺少时改用其他源编码。", "If unavailable, another source codec is used within the limit.") }}</p>
+    <p class="field-hint" id="videoQualityHint">{{ text("在上限内优先选取指定编码，缺少时改用其他源编码。", "If unavailable, another source codec is used within the limit.") }}</p>
     {% endif %}
+    <div id="{{ kind }}Sections" class="section-inputs"></div>
+    <div class="source-picker" id="{{ kind }}Sources" hidden>
+      <button type="button" class="btn btn-secondary" id="{{ kind }}ReadSource">{{ text("读取链接", "Inspect link") }}</button>
+      <select id="{{ kind }}Source" data-i18n-aria-label-zh="预览条目" data-i18n-aria-label-en="Preview item" aria-label="预览条目" hidden></select>
+      <span class="field-hint" role="status" id="{{ kind }}SourceHint"></span>
+    </div>
     <label class="output-label">{{ text("命名模板", "Filename template") }}
       <input id="{{ kind }}Template" type="text" autocomplete="off" spellcheck="false" maxlength="120"
              data-i18n-placeholder-zh="留空使用默认文件名" data-i18n-placeholder-en="Default filename"
@@ -64,7 +70,7 @@
     </div>
     <p class="field-hint">{{ text("预设包含格式、字幕、速度和目录，只保存在此浏览器。", "Presets include format, tracks, speed and folder, saved in this browser only.") }}</p>
     <p class="field-hint" id="{{ kind }}PresetStatus" role="status" hidden></p>
-  </fieldset>
+  </div>
   <div class="output-actions">
     <button type="button" class="btn btn-quiet" id="{{ kind }}Discard">{{ text("取消", "Cancel") }}</button>
     <button type="button" class="btn btn-secondary" id="{{ kind }}Inspect">{{ text("预览链接", "Preview links") }}</button>

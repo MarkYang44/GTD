@@ -146,6 +146,17 @@ async fn smoke_test(connection: Connection, runtime: &Path, root: &Path) -> Resu
     if plan["sample"] != true || plan["filename"] != "001 Ocean Light [720p].mp4" {
         return Err("The packaged filename planner returned an unexpected result.".into());
     }
+    let captions = connection
+        .api(
+            "/api/output-plan",
+            Some(json!({"media_type":"subtitle", "output_options":{
+                "start":"00:10.5", "end":"1:12", "language":"en", "secondary":"zh-Hans"
+            }})),
+        )
+        .await?;
+    if captions["filename"] != "Ocean Light [00-00-10.5_00-01-12].en.zh-hans.srt" {
+        return Err("Packaged clip and subtitle options did not round trip.".into());
+    }
     let preset = json!({"name":"旅行", "output_options":profile});
     connection
         .api("/api/desktop/settings", Some(json!({"presets":[preset]})))

@@ -13,7 +13,7 @@ import os
 import mimetypes
 from pathlib import Path, PurePosixPath
 
-from flask import Flask, current_app, has_app_context, jsonify, render_template, request
+from flask import Flask, current_app, has_app_context, jsonify, render_template, request, send_file
 from werkzeug.local import LocalProxy
 
 mimetypes.add_type("text/javascript", ".js")
@@ -94,6 +94,10 @@ upload_store = LocalProxy(lambda: get_runtime(_active_application()).upload_stor
 def index():
     """主页面。"""
     return render_template("index.html")
+
+
+def section_controls():
+    return send_file(Path(__file__).parent / "desktop" / "ui" / "sections.js", mimetype="text/javascript")
 
 
 def guide():
@@ -244,8 +248,9 @@ def api_preview():
         preferences, subtitles, _ = download_settings(body)
         reuse = body.get("reuse_preview_id")
         preview = preview_store.get(reuse) if isinstance(reuse, str) else None
-        if not preview or preview.input_key != preview_input_key(inputs):
-            preview = resolve_inputs(inputs)
+        captions = preferences.media_type == "subtitle"
+        if not preview or preview.input_key != preview_input_key(inputs) or (captions and not preview.captions):
+            preview = resolve_inputs(inputs, captions=True) if captions else resolve_inputs(inputs)
             preview_store.put(preview)
     except CollectionResolveError as error:
         payload = public_error(error)
@@ -348,6 +353,22 @@ def api_cancel_task(batch_id: str, task_id: str):
     return _task_operation(task_manager.cancel, batch_id, task_id)
 
 
+def api_pause_task(batch_id: str, task_id: str):
+    return _task_operation(task_manager.pause, batch_id, task_id)
+
+
+def api_resume_task(batch_id: str, task_id: str):
+    return _task_operation(task_manager.resume, batch_id, task_id)
+
+
+def api_move_task(batch_id: str, task_id: str):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("target"), str):
+        return _api_error("INVALID_REQUEST", "无效的排序目标", "请刷新重试", 400)
+    return _task_operation(lambda b, t: task_manager.move(b, t, data["target"], data.get("after", False)),
+                           batch_id, task_id)
+
+
 def api_retry_task(batch_id: str, task_id: str):
     return _task_operation(task_manager.retry, batch_id, task_id)
 
@@ -392,6 +413,7 @@ def create_app(config=None, *, manager=None, uploads=None):
     configure_runtime(application, manager=manager, uploads=uploads)
     for rule, view, methods in (
         ("/", index, ["GET"]),
+        ("/shared/sections.js", section_controls, ["GET"]),
         ("/guide", guide, ["GET"]),
         ("/kozekilmu", kozekilmu, ["GET"]),
         ("/kozekilmu/tracks", kozekilmu_tracks, ["GET"]),
@@ -404,6 +426,9 @@ def create_app(config=None, *, manager=None, uploads=None):
         ("/api/download", api_download, ["POST"]),
         ("/api/batches", api_batches, ["GET"]),
         ("/api/batch/<batch_id>", api_batch_status, ["GET"]),
+        ("/api/batch/<batch_id>/task/<task_id>/pause", api_pause_task, ["POST"]),
+        ("/api/batch/<batch_id>/task/<task_id>/resume", api_resume_task, ["POST"]),
+        ("/api/batch/<batch_id>/task/<task_id>/move", api_move_task, ["POST"]),
         ("/api/batch/<batch_id>/task/<task_id>/cancel", api_cancel_task, ["POST"]),
         ("/api/batch/<batch_id>/task/<task_id>/retry", api_retry_task, ["POST"]),
         ("/api/batch/<batch_id>/task/<task_id>/redownload", api_redownload_task, ["POST"]),

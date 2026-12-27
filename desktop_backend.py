@@ -36,7 +36,7 @@ from web_runtime import get_runtime
 DOWNLOAD_ROUTES = {
     "api_capabilities", "api_preview", "api_output_plan", "api_download", "api_batches",
     "api_batch_status", "api_cancel_task", "api_retry_task", "api_redownload_task",
-    "api_retry_failed",
+    "api_retry_failed", "api_pause_task", "api_resume_task", "api_move_task",
 }
 COOKIE_SIZE_LIMIT = 4 * 1024**2
 
@@ -321,21 +321,15 @@ def create_desktop_app(data_dir: Path, download_dir: Path, token: str):
         if not isinstance(body, dict):
             return _error("INVALID_REQUEST", "需要 JSON 对象 / Expected a JSON object.")
         action, tasks = body.get("action"), body.get("tasks")
-        if (action not in ("cancel", "retry", "redownload") or not isinstance(tasks, list)
+        if (action not in ("cancel", "retry", "redownload", "pause", "resume") or not isinstance(tasks, list)
                 or not 1 <= len(tasks) <= 300 or not all(
                     isinstance(item, dict)
                     and all(isinstance(item.get(k), str) for k in ("batch_id", "task_id"))
                     for item in tasks)):
             return _error("INVALID_REQUEST", "批量操作无效 / Invalid batch action.")
         manager = get_runtime(application).task_manager
-        operation = {"cancel": manager.cancel, "retry": manager.retry, "redownload": manager.redownload}[action]
         targets = dict.fromkeys((task["batch_id"], task["task_id"]) for task in tasks)
-        errors = []
-        for batch_id, task_id in targets:
-            try:
-                operation(batch_id, task_id)
-            except (ValueError, KeyError) as error:
-                errors.append(dict(batch_id=batch_id, task_id=task_id, message=str(error).strip("'")))
+        errors = manager.batch_action(action, list(targets))
         return jsonify(succeeded=len(targets) - len(errors), errors=errors)
 
     return application
@@ -375,19 +369,7 @@ def main():
     finally:
         try:
             server.server_close()
-            for batch in manager.list_batches():
-                if batch["all_done"]:
-                    continue
-                try:
-                    tasks = manager.snapshot(batch["id"])["tasks"]
-                except KeyError:  # A worker finished and pruned the batch.
-                    continue
-                for task in tasks:
-                    if task["can_cancel"]:
-                        try:
-                            manager.cancel(batch["id"], task["id"])
-                        except (KeyError, ValueError):
-                            pass  # Task completed or changed cancellation mode in flight.
+            manager.suspend()
             manager.shutdown(wait=manager.wait_for_idle(2))
         finally:
             if args.owned_process_group and os.name == "posix" and os.getpgrp() == os.getpid():

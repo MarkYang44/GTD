@@ -40,17 +40,22 @@
     element.dataset.kind = "";
     element.hidden = true;
   }
-  function mediaName(type) { return type === 'audio' ? tr('音频', 'Audio') : tr('视频', 'Video'); }
+  function mediaName(type) { return type === 'subtitle' ? tr('字幕', 'Subtitles') : type === 'audio' ? tr('音频', 'Audio') : tr('视频', 'Video'); }
   // Titles keep the raw format, so a language switch also translates its display name.
   function batchTitle(type, format) {
+    if (type === 'subtitle') return tr('独立字幕任务', 'SRT downloads');
     if (type === 'audio') return tr('{format} 音频下载任务', '{format} audio downloads', {format: audioFormatTitle(format)});
     return type === 'video' ? tr('视频下载任务', 'Video downloads') : tr('下载任务', 'Download tasks');
   }
   function statusLabel(status) {
-    const labels = {queued:['等待中','Queued'], running:['下载中','Downloading'], running_uninterruptible:['极速下载','Turbo download'], completed:['下载完成','Completed'], failed:['下载失败','Failed'], cancelled:['已取消','Cancelled']};
+    const labels = {paused:['已暂停','Paused'], queued:['等待中','Queued'], running:['下载中','Downloading'], running_uninterruptible:['极速下载','Turbo download'], completed:['下载完成','Completed'], failed:['下载失败','Failed'], cancelled:['已取消','Cancelled']};
     return labels[status] ? tr(...labels[status]) : status;
   }
   const downloadErrors = {
+    CLIP_RANGE: ['所选片段超出时长或为直播', 'Outside the duration or live', '请调整起止时间', 'Adjust the time range'],
+    SUBTITLE_UNAVAILABLE: ['所选字幕不可用', 'Subtitles unavailable', '请检查可用语言', 'Check the available languages'],
+    SUBTITLE_EMPTY: ['片段内没有字幕', 'No subtitles in this range', '请调整起止时间', 'Adjust the time range'],
+    SUBTITLE_INVALID: ['无法转换字幕', 'Could not convert the subtitles', '请尝试其他语言', 'Try a different language'],
     INTERRUPTED: ['服务重启导致任务中断', 'The task was interrupted by a server restart', '请手动重试', 'Retry this task manually'],
     CANCELLED: ['任务已取消', 'Task cancelled', '可以点击重试重新加入队列', 'Click Retry to rejoin the queue'],
     NETWORK_TIMEOUT: ['网络连接源站超时', 'The connection to the source timed out', '请检查本机网络连接及源站可达性后重试', 'Check your internet connection and source availability, then retry'],
@@ -612,13 +617,16 @@
 
   function readPreferences(mediaType) {
     const control = downloadControls[mediaType];
+    const standalone = !!control.outputPanel?.captions();
+    const turbo = control.turboToggle.checked && !standalone && !control.outputPanel?.output()?.end;
     return {
-      subtitleOptions: mediaType === "video" ? {
+      standalone,
+      subtitleOptions: mediaType === "video" && !standalone ? {
         subtitles: videoSubtitlesToggle.checked,
         automatic: videoSubtitlesToggle.checked && videoAutomaticCaptionsToggle.checked,
         danmaku: videoDanmakuToggle.checked,
       } : null,
-      speedMode: control.turboToggle.checked ? "turbo" : "standard",
+      speedMode: turbo ? "turbo" : "standard",
       audioFormat: mediaType === "audio" ? document.querySelector('input[name="audioFormat"]:checked').value : "mp3",
       downloadDir: control.downloadDirInput.value.trim(),
     };
@@ -683,6 +691,7 @@
     try {
       const body = { inputs };
       if (settings.outputOptions) body.output_options = settings.outputOptions;
+      if (settings.standalone) body.media_type = "subtitle";
       if (control.inspection?.source === settings.source) body.reuse_preview_id = control.inspection.id;
       if (mediaType === "audio") Object.assign(body, {media_type: mediaType, audio_format: settings.audioFormat});
       if (settings.subtitleOptions && Object.values(settings.subtitleOptions).some(Boolean)) body.subtitle_options = settings.subtitleOptions;
@@ -882,7 +891,7 @@
     const payload = {
       preview_id: preview.preview_id,
       selected_entry_ids: selected,
-      media_type: settings.mediaType,
+      media_type: settings.standalone ? "subtitle" : settings.mediaType,
       speed_mode: settings.speedMode,
       audio_format: settings.audioFormat,
       download_dir: settings.downloadDir || null,
@@ -900,7 +909,7 @@
     const control = downloadControls[mediaType];
     const fromSelection = preview === pendingPreview;
     setCardPhase(mediaType, "submitting");
-    const group = addTaskGroup({mediaType, audioFormat: settings.audioFormat, pendingCount: selected.length});
+    const group = addTaskGroup({mediaType: settings.standalone ? "subtitle" : mediaType, audioFormat: settings.audioFormat, pendingCount: selected.length});
     renderTaskPanel();
     scrollToElement(taskCard, "start");
 
@@ -945,6 +954,7 @@
     if (control.textarea.value === settings.source) {
       const retry = settings.inputs.filter((_, i) => preview.retry_input_indices?.includes(i + 1));
       control.textarea.value = retry.join("\n");
+      if (!retry.length) control.outputPanel?.clearClip();
       if (retry.length) showNotice(control.notice, () => tr(
         "已保留 {n} 条链接供重试。", "Kept {n} link(s) for retry.", {n: retry.length}), {tone: "info"});
     }
@@ -1000,6 +1010,11 @@
       attempt_count: task.attempt_count,
       attempts: task.attempts,
       can_cancel: task.can_cancel,
+      can_pause: task.can_pause,
+      can_resume: task.can_resume,
+      can_move: task.can_move,
+      pause_requested: task.pause_requested,
+      queue_order: task.queue_order,
       can_retry: task.can_retry,
       can_redownload: task.can_redownload,
     })));
@@ -1083,7 +1098,7 @@
   // The history picker shows counts; refresh it when a finished batch outgrew them.
   function savedSummaryIsStale(batch) {
     const saved = historyBatches.find(item => item.id === batch.id);
-    return !saved || ["completed", "failed", "cancelled", "all_done"].some(key => saved[key] !== batch[key]);
+    return !saved || ["completed", "failed", "cancelled", "recoverable", "all_done"].some(key => saved[key] !== batch[key]);
   }
 
   function addTaskGroup({batchId = null, mediaType = null, audioFormat = null, createdAt = null, pendingCount = 0} = {}) {
@@ -1105,7 +1120,7 @@
 
   // A finished batch needs no reads until someone acts on it again.
   function isSettled(group) {
-    return Boolean(group.batch && group.batch.all_done) && !group.needsUpdate;
+    return Boolean(group.batch?.all_done && !group.batch.recoverable) && !group.needsUpdate;
   }
 
   // The focused batch leads. Finished batches out of focus return to history; running ones stay.
@@ -1131,7 +1146,7 @@
     group.snapshotRevision = group.revision;
     group.mediaType = batch.media_type || group.mediaType;
     group.audioFormat = batch.audio_format || group.audioFormat;
-    group.needsUpdate = !batch.all_done;
+    group.needsUpdate = !batch.all_done && !(batch.paused && !batch.active && !batch.queued);
     renderTaskPanel();
   }
 
@@ -1148,10 +1163,10 @@
         {
           total: batch.total ?? (Array.isArray(batch.tasks) ? batch.tasks.length : 0),
           completed: batch.completed || 0,
-          failed: batch.failed || 0,
+          failed: Math.max(0, (batch.failed || 0) + (batch.paused || 0) - (batch.recoverable || 0)),
           cancelled: batch.cancelled || 0,
         },
-      );
+      ) + (batch.recoverable ? tr(" · 待恢复 {n}", " · {n} paused", {n: batch.recoverable}) : "");
     }
     if (!group.batchId) return tr("正在提交...", "Submitting...");
     if (group.taskCount !== null) {
@@ -1213,12 +1228,13 @@
     let title = tr("下载任务", "Download tasks");
     let summary = tr("等待链接输入", "Waiting for links");
     if (taskGroups.length > 1) {
-      const running = taskGroups.filter(group => !isSettled(group)).length;
+      const running = taskGroups.filter(group => !group.batch || group.needsUpdate).length;
+      const paused = taskGroups.length - running - taskGroups.filter(isSettled).length;
       summary = tr(
         "{n} 个批次 · 进行中 {running} · 已结束 {finished}",
         "{n} batches · {running} in progress · {finished} finished",
-        {n: taskGroups.length, running, finished: taskGroups.length - running},
-      );
+        {n: taskGroups.length, running, finished: taskGroups.length - running - paused},
+      ) + (paused ? tr(" · 待恢复 {n}", " · {n} paused", {n: paused}) : "");
     } else if (taskGroups.length === 1) {
       title = groupTitle(taskGroups[0]);
       summary = groupSummary(taskGroups[0]);
@@ -1240,7 +1256,7 @@
   function hasRetryableFailures(group) {
     // A snapshot older than the latest action may still list tasks that are already retrying.
     return Boolean(group.batchId && group.batch) && group.snapshotRevision === group.revision
-      && Array.isArray(group.batch.tasks) && group.batch.tasks.some(task => task.can_retry && task.status === "failed");
+      && Array.isArray(group.batch.tasks) && group.batch.tasks.some(task => task.can_retry && !task.can_resume && task.status === "failed");
   }
 
   // Rows stand in for a batch until the server confirms it and the first update arrives.
@@ -1282,9 +1298,11 @@
     return `<div class="task-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" aria-label="${escHtml(label)}"><span style="width: ${percent}%"></span></div>`;
   }
 
-  function renderTask(batch, t, i, openAttempts) {
+  function renderTask(batch, t, i, openAttempts, moves) {
+    if (t.can_resume) t = {...t, status: "paused", can_retry: false};
     const running = ["running", "running_uninterruptible"].includes(t.status);
     const badgeMap = {
+      paused: [tr("已暂停", "Paused"), "badge-queued"],
       queued: [tr("等待中", "Queued"), "badge-queued"],
       running: [tr("下载中", "Downloading"), "badge-running"],
       running_uninterruptible: [tr("极速下载", "Turbo download"), "badge-running"],
@@ -1294,6 +1312,7 @@
     };
     let [label, badgeCls] = badgeMap[t.status] || [tr("未知", "Unknown"), ""];
     if (t.platform === 'local' && t.status === 'running') label = tr('提取中', 'Extracting');
+    else if (t.pause_requested) label = tr("暂停中…", "Pausing…");
     else if (running && t.postprocessing) label = tr("处理中", "Processing");
     const name = taskDisplayTitle(t);
     const url = t.platform === "local" ? "" : (t.url || "");
@@ -1305,9 +1324,14 @@
     html += `<span class="badge ${badgeCls}">${running ? '<span class="spinner" aria-hidden="true"></span>' : ""}${label}</span></div>`;
     if (name && url) html += `<div class="task-url" title="${escHtml(url)}">${escHtml(url)}</div>`;
 
+    const options = t.output_options;
+    if (options?.end) html += `<div class="task-meta">${tr("片段", "Clip")} · ${escHtml(options.start)} – ${escHtml(options.end)}</div>`;
     if (t.status === "completed" && t.result) {
       const facts = [];
-      if (batch.media_type === "audio") {
+      if (batch.media_type === "subtitle") {
+        facts.push(["SRT", r.subtitle_languages || [options?.language, options?.secondary].filter(Boolean).join(" + ")]
+          .filter(Boolean).map(escHtml).join(" · "));
+      } else if (batch.media_type === "audio") {
         facts.push(`${tr("格式: ", "Format: ")}${escHtml(r.format || "MP3")}`);
         facts.push(`${tr("音频编码: ", "Audio codec: ")}${escHtml(r.acodec || "mp3")}`);
         if (r.source_acodec && r.source_acodec !== "未知") {
@@ -1354,6 +1378,8 @@
       if (t.status === "running_uninterruptible") {
         html += `<div class="task-meta">${tr("aria2c 极速任务不可取消，将继续下载直至完成", "aria2c turbo tasks cannot be cancelled and will run until complete")}</div>`;
       }
+    } else if (t.status === "paused") {
+      html += `<div class="task-meta">${tr("恢复时将按原设置重新下载此项。", "Resume starts this item again with its original settings.")}</div>`;
     } else if (t.status === "queued") {
       html += `<div class="task-meta">${tr("等待可用下载槽位", "Waiting for an available download slot")}</div>`;
     } else if (t.status === "failed" && t.error) {
@@ -1379,6 +1405,13 @@
     // Each action names its batch, because rows from several batches share the panel.
     const target = `'${escHtml(t.id)}', '${escHtml(batch.id)}'`;
     let actions = "";
+    if (t.can_pause) actions += `<button class="task-action" type="button" onclick="operateTask('pause', ${target})">${tr("暂停", "Pause")}</button>`;
+    if (t.can_resume) actions += `<button class="task-action" type="button" onclick="operateTask('resume', ${target})">${tr("恢复", "Resume")}</button>`;
+    if (moves) for (const [other, after] of moves) {
+      if (!other) continue;
+      const body = escHtml(JSON.stringify({target: other.id, after}));
+      actions += `<button class="task-action" type="button" onclick="operateTask('move', ${target}, ${body})">${after ? tr("下移", "Move down") : tr("上移", "Move up")}</button>`;
+    }
     if (t.can_cancel) actions += `<button class="task-action" type="button" onclick="operateTask('cancel', ${target})">${tr("取消", "Cancel")}</button>`;
     if (t.can_retry) actions += `<button class="task-action" type="button" onclick="operateTask('retry', ${target})">${tr("重试", "Retry")}</button>`;
     if (t.can_redownload) actions += `<button class="task-action" type="button" onclick="operateTask('redownload', ${target})">${tr("重新下载", "Redownload")}</button>`;
@@ -1392,15 +1425,25 @@
 
   function renderTaskList(batch, openAttempts) {
     const tasks = Array.isArray(batch.tasks) ? batch.tasks : [];
-    return `<ul class="task-list">${tasks.map((task, index) => renderTask(batch, task, index, openAttempts)).join("")}</ul>`;
+    const sorted = [...tasks], moves = new Map();
+    for (const paused of [false, true]) {
+      const slots = tasks.flatMap((task, i) => task.can_move && !!task.can_resume === paused ? [i] : []);
+      const ordered = slots.map(i => tasks[i]).sort((a, b) => a.queue_order - b.queue_order);
+      slots.forEach((slot, i) => {
+        sorted[slot] = ordered[i];
+        moves.set(ordered[i].id, [[ordered[i - 1], false], [ordered[i + 1], true]]);
+      });
+    }
+    return `<ul class="task-list">${sorted.map((task, index) => renderTask(batch, task, index, openAttempts, moves.get(task.id))).join("")}</ul>`;
   }
 
-  async function operateTask(action, taskId, batchId) {
+  async function operateTask(action, taskId, batchId, payload) {
     const group = taskGroups.find(item => item.batchId === batchId);
     if (!group) return;
     clearNotice(taskNotice);
     try {
-      const response = await fetch(`/api/batch/${batchId}/task/${taskId}/${action}`, { method: "POST" });
+      const response = await fetch(`/api/batch/${batchId}/task/${taskId}/${action}`, { method: "POST",
+        ...(payload && {headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)}) });
       const data = await response.json();
       if (!response.ok) {
         showNotice(taskNotice, () => formatApiError(data));
@@ -1476,7 +1519,9 @@
     if (!batchHistory) return;
     batchHistory.innerHTML = `<option value="">${tr("选择历史任务", "Select a saved batch")}</option>` + historyBatches.map(batch => {
       const date = new Date(batch.created_at * 1000).toLocaleString(window.GtdLanguage?.language === "en" ? "en-US" : "zh-CN", {hour12: false});
-      const description = tr("{date} · {n} 项 · 完成 {done} · 失败 {failed}", "{date} · {n} items · {done} completed · {failed} failed", {date, n: batch.total, done: batch.completed, failed: batch.failed});
+      const description = tr("{date} · {n} 项 · 完成 {done} · 失败 {failed}", "{date} · {n} items · {done} completed · {failed} failed",
+        {date, n: batch.total, done: batch.completed, failed: Math.max(0, batch.failed + (batch.paused || 0) - (batch.recoverable || 0))})
+        + (batch.recoverable ? tr(" · 待恢复 {n}", " · {n} paused", {n: batch.recoverable}) : "");
       return `<option value="${escHtml(batch.id)}">${escHtml(description)}</option>`;
     }).join("");
     syncBatchHistorySelection();
@@ -1519,10 +1564,19 @@
   }
 
   function initializeBatchHistory() {
-    // Opening or refreshing the homepage starts at its character empty state.
-    // Saved batches remain available through the history picker.
+    // Reopen only recoverable work. Loading state never submits a transfer.
     rememberCurrentBatch(null);
-    refreshBatchHistory();
+    refreshBatchHistory().then(() => {
+      if (taskGroups.length) return;
+      for (const batch of [...historyBatches].reverse()) {
+        if (batch.recoverable) addTaskGroup({batchId: batch.id, mediaType: batch.media_type,
+          audioFormat: batch.audio_format, createdAt: batch.created_at});
+      }
+      if (taskGroups.length) {
+        renderTaskPanel();
+        startPolling();
+      }
+    });
   }
 
   Object.assign(window, {

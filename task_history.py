@@ -19,11 +19,12 @@ _TASK_FIELDS = (
     'id', 'index', 'platform', 'url', 'title', 'position', 'carousel_index', 'media_type',
     'audio_format', 'speed_mode', 'download_dir', 'speed_mode_used',
     'turbo_fallback', 'output_version', 'version_key', 'base_filepath',
-    'status', 'attempt_count', 'subtitle_options', 'output_options',
+    'status', 'attempt_count', 'subtitle_options', 'output_options', 'queue_order',
+    'pause_requested', 'cancel_requested',
 )
 _RESULT_FIELDS = (
     'platform', 'title', 'filepath', 'filesize', 'media_type',
-    'subtitle_status', 'subtitle_tracks', 'subtitle_warnings',
+    'subtitle_status', 'subtitle_tracks', 'subtitle_languages', 'subtitle_warnings',
     'speed_mode_requested', 'speed_mode_used', 'turbo_fallback',
     'output_version_actual', 'cover_embedded', 'cover_source', 'fallback_cover',
     'format', 'acodec', 'audio_format_requested', 'audio_format_used',
@@ -42,7 +43,7 @@ def _select(value: dict, fields: tuple[str, ...]) -> dict:
                                         if key in ('subtitles', 'automatic', 'danmaku') and type(item) is bool}
     if 'output_options' in fields and isinstance(value.get('output_options'), dict):
         selected['output_options'] = {key: item for key, item in value['output_options'].items()
-                                      if key in ('quality', 'codec', 'template') and isinstance(item, str)}
+                                      if key in ('quality', 'codec', 'template', 'start', 'end', 'language', 'secondary') and isinstance(item, str)}
     if 'subtitle_warnings' in fields and isinstance(value.get('subtitle_warnings'), list):
         selected['subtitle_warnings'] = [item[:500] for item in value['subtitle_warnings'][:20] if isinstance(item, str)]
     return selected
@@ -65,7 +66,7 @@ def _safe_batch(batch: BatchState) -> dict:
 
 
 class TaskHistoryStore:
-    """Persist one batch per transaction; pruning is controlled by TaskManager."""
+    """Commit a queue edit atomically, including moves between batches."""
 
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path).expanduser().resolve()
@@ -84,12 +85,15 @@ class TaskHistoryStore:
             connection.close()
 
     def save_batch(self, batch: BatchState) -> None:
-        saved = _safe_batch(batch)
-        payload = json.dumps(saved, ensure_ascii=False, allow_nan=False)
+        self.save_batches([batch])
+
+    def save_batches(self, batches: list[BatchState]) -> None:
+        rows = [(b['id'], b['created_at'], json.dumps(_safe_batch(b), ensure_ascii=False, allow_nan=False))
+                for b in batches]
         with self._connection() as connection:
-            connection.execute('INSERT INTO task_batches (id, created_at, payload) VALUES (?, ?, ?) '
-                               'ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, created_at = excluded.created_at',
-                               (saved['id'], saved['created_at'], payload))
+            connection.executemany('INSERT INTO task_batches (id, created_at, payload) VALUES (?, ?, ?) '
+                                   'ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, created_at = excluded.created_at',
+                                   rows)
 
     def load_batches(self) -> list[BatchState]:
         with self._connection() as connection:

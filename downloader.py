@@ -23,7 +23,8 @@ import network_settings  # Apply direct networking to this process and helpers.
 import audio_output
 import download_progress
 import download_options
-from file_naming import render_stem
+from file_naming import format_stem, name_fields, render_stem
+from media_sections import clip_range, section_stem
 from media_profile import attach_selector, normalize_output
 import bilibili_recovery
 from audio_output import (
@@ -89,7 +90,8 @@ INSTAGRAM = media_sources.INSTAGRAM
 BILIBILI = media_sources.BILIBILI
 VIDEO = "video"
 AUDIO = "audio"
-MEDIA_TYPES = {VIDEO, AUDIO}
+SUBTITLE = download_options.SUBTITLE
+MEDIA_TYPES = download_options.MEDIA_TYPES
 MP3 = "mp3"
 FLAC = "flac"
 SOURCE = "source"
@@ -700,6 +702,8 @@ def _build_download_result(
                 ),
             }
         )
+    elif media_type == SUBTITLE:
+        result.update(format="SRT", output_ext="srt")
     else:
         result.update(
             {
@@ -803,16 +807,54 @@ def _finalize_download_output(
 
 def _private_template(options, output_options, output_dir, workspace):
     # Avoid feeding a template or a long title to yt-dlp when GTD owns final naming.
-    if output_options and output_options.get("template"):
+    if output_options and (output_options.get("template") or output_options.get("end")):
         base = str(output_dir / f"GTD [.__mvd_{workspace.name}]").replace("%", "%%")
         options["outtmpl"] = base + ".%(ext)s"
 
 
+def _default_template(platform):
+    return "{title}" if platform == YOUTUBE else "{title} [{id}]"
+
+
 def _custom_name(options, info, platform, index, profile=None):
-    if not options or not options.get("template"):
+    if not options or not (options.get("template") or options.get("end")):
         return {}
-    stem = render_stem(options["template"], info, platform, index, profile.used if profile else None)
-    return {"custom_stem": stem}
+    template = options.get("template") or _default_template(platform)
+    stem = render_stem(template, info, platform, index, profile.used if profile else None)
+    suffix = f" [{_audio_quality_label(profile)}]" if profile and not options.get("template") else ""
+    return {"custom_stem": section_stem(stem, options, suffix=suffix)}
+
+
+def _section_options(options, section, audio):
+    if not section or not section.get("end"):
+        return
+    # WebM clusters may begin before the input seek. Discard that preroll
+    # on audio output, before yt-dlp converts or remuxes the selected track.
+    args = ["-t", f"{float(section['end']) - float(section['start']):.3f}"]
+    if audio:
+        args += ["-ss", "0", "-vn"]
+    options["external_downloader_args"] = {"ffmpeg_i": ["-rw_timeout", "30000000"], "ffmpeg_o": args}
+
+
+def _set_section(info, options):
+    # process_info (audio and Bilibili) skips yt-dlp's download_ranges callback.
+    if options and options.get("end"):
+        bounds = clip_range(info, options)
+        info.update(section_start=bounds["start_time"], section_end=bounds["end_time"])
+
+
+def _export_captions(url, platform, output_dir, workspace, index, total, options, token, version):
+    ydl_options = _build_ydl_options(platform, output_dir, index, total, cancel_token=token)
+    info, private, codes = video_subtitles.export_srt(url, options, ydl_options, workspace, token)
+    template = options.get("template") or _default_template(platform)
+    stem = format_stem(template, name_fields(info, platform), index, "SRT", "SRT")
+    stem = section_stem(stem, options, codes)
+    path, actual = _claim_final_output_with_version(private, stem, version)
+    result = _build_download_result(info, path, PLATFORM_NAMES[platform], SUBTITLE, STANDARD,
+                                    STANDARD, False, AccelerationPlan(False, None, 0),
+                                    output_version_actual=actual)
+    result["subtitle_languages"] = " + ".join(codes)
+    return result
 
 
 def _download_bilibili(
@@ -832,7 +874,8 @@ def _download_bilibili(
     if cancel_token:
         cancel_token.raise_if_cancelled()
     executable = aria2c_path()
-    used_mode = effective_speed_mode(BILIBILI, speed_mode, executable)
+    used_mode = (STANDARD if output_options and output_options.get("end")
+                 else effective_speed_mode(BILIBILI, speed_mode, executable))
     metadata_options = _build_ydl_options(
         BILIBILI,
         output_dir,
@@ -845,7 +888,7 @@ def _download_bilibili(
         cancel_token=cancel_token,
         output_version=output_version,
     )
-    media_name = "音频" if media_type == AUDIO else "视频"
+    media_name = {AUDIO: "音频", VIDEO: "视频", SUBTITLE: "字幕"}[media_type]
     print(f"\n{'─' * 56}")
     print(
         f"[{index}/{total}] [{PLATFORM_NAMES[BILIBILI]}] "
@@ -860,6 +903,7 @@ def _download_bilibili(
             cancel_token.raise_if_cancelled()
         if not extracted:
             raise yt_dlp.utils.DownloadError("下载器未返回视频信息")
+        _set_section(extracted, output_options)
         plan = build_acceleration_plan(metadata_ydl, extracted)
     finally:
         metadata_ydl.close()
@@ -913,6 +957,7 @@ def _download_bilibili(
                 attempt_workspace=attempt_workspace,
             )
             _private_template(options, output_options, output_dir, attempt_workspace)
+            _section_options(options, output_options, media_type == AUDIO)
             options["http_chunk_size"] = attempt_plan.http_chunk_size
             if progress_callback:
                 progress_callback(
@@ -930,7 +975,7 @@ def _download_bilibili(
             if media_type == VIDEO and subtitle_options and any(subtitle_options.values()):
                 if progress_callback:
                     progress_callback("postprocessing", {"stage_text": "正在获取并封装字幕…"})
-                filepath = video_subtitles.package_subtitles(final_info, filepath, subtitle_options, options, cancel_token, url=url)
+                filepath = video_subtitles.package_subtitles(final_info, filepath, subtitle_options, options, cancel_token, url=url, section=output_options)
             filepath, audio_profile, output_version_actual = (
                 _finalize_download_output(
                     final_info,
@@ -1062,7 +1107,7 @@ def _download_video(
     if cancel_token:
         cancel_token.raise_if_cancelled()
 
-    if platform == BILIBILI:
+    if platform == BILIBILI and media_type != SUBTITLE:
         try:
             return _download_bilibili(
                 url,
@@ -1096,12 +1141,15 @@ def _download_video(
             return None
 
     platform_name = PLATFORM_NAMES[platform]
-    media_name = "音频" if media_type == AUDIO else "视频"
+    media_name = {AUDIO: "音频", VIDEO: "视频", SUBTITLE: "字幕"}[media_type]
 
     attempt_workspace = _new_attempt_workspace(output_dir)
     try:
         print(f"\n{'─' * 56}")
         print(f"[{index}/{total}] [{platform_name}] 🔍 正在获取{media_name}信息: {url}\n")
+        if media_type == SUBTITLE:
+            return _export_captions(url, platform, output_dir, attempt_workspace, index, total,
+                                    output_options or {}, cancel_token, output_version)
         if media_type == AUDIO:
             metadata_options = _build_ydl_options(
                 platform,
@@ -1126,6 +1174,7 @@ def _download_video(
                 print("\n❌ 下载器未返回视频信息。")
                 return None
 
+            _set_section(info, output_options)
             audio_profile = _audio_output_profile(info, audio_format)
             _ensure_source_copy_supported(info, audio_profile)
             options = _build_ydl_options(
@@ -1142,6 +1191,7 @@ def _download_video(
                 attempt_workspace=attempt_workspace,
             )
             _private_template(options, output_options, output_dir, attempt_workspace)
+            _section_options(options, output_options, True)
             with yt_dlp.YoutubeDL(options) as ydl:
                 ydl.process_info(info)
                 filepath = _resolve_output_path(
@@ -1190,6 +1240,9 @@ def _download_video(
         if cancel_token:
             cancel_token.raise_if_cancelled()
         _private_template(options, output_options, output_dir, attempt_workspace)
+        if output_options and output_options.get("end"):
+            _section_options(options, output_options, False)
+            options["download_ranges"] = lambda info, _: [clip_range(info, output_options)]
         with yt_dlp.YoutubeDL(options) as ydl:
             attach_selector(ydl, output_options)
             info = ydl.extract_info(url, download=True)
@@ -1206,7 +1259,7 @@ def _download_video(
             if subtitle_options and any(subtitle_options.values()):
                 if progress_callback:
                     progress_callback("postprocessing", {"stage_text": "正在获取并封装字幕…"})
-                filepath = video_subtitles.package_subtitles(info, filepath, subtitle_options, options, cancel_token, url=url)
+                filepath = video_subtitles.package_subtitles(info, filepath, subtitle_options, options, cancel_token, url=url, section=output_options)
             filepath, _, output_version_actual = _finalize_download_output(
                 info,
                 filepath,

@@ -19,7 +19,8 @@ INSTAGRAM = media_sources.INSTAGRAM
 BILIBILI = media_sources.BILIBILI
 VIDEO = "video"
 AUDIO = "audio"
-MEDIA_TYPES = {VIDEO, AUDIO}
+SUBTITLE = "subtitle"
+MEDIA_TYPES = {VIDEO, AUDIO, SUBTITLE}
 
 
 @dataclass(frozen=True)

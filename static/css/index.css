@@ -363,6 +363,21 @@ button, input, select, textarea { font: inherit; color: inherit; }
   text-overflow: ellipsis;
 }
 .output-label input:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.output-options .check {
+  display: flex;
+  gap: var(--space-8);
+  align-items: center;
+  min-height: var(--control-height);
+  font-weight: var(--weight-label);
+  cursor: pointer;
+}
+.output-options .check input { accent-color: var(--accent-ink); width: var(--task-mark); height: var(--task-mark); }
+.section-inputs [data-part="chapter"], .section-inputs [data-part="note"] { margin-bottom: var(--space-8); }
+.section-inputs .field-hint { margin-top: var(--space-8); }
+.section-inputs [data-part="range"] .output-label:first-child { grid-column: 1 / -1; }
+.source-picker:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8); }
+.source-picker select { flex: 1; max-width: 100%; min-width: 0; height: var(--touch-target); background: var(--field); color: var(--foreground); border: 1px solid var(--border); border-radius: var(--radius-option); }
+.source-picker .field-hint:empty { display: none; }
 .output-options .output-example { font-family: var(--mono); }
 .output-options [data-error="true"] { color: var(--danger); }
 .output-keys, .output-save { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-8); }
@@ -381,7 +396,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .output-save label { flex: 1 1 var(--button-width); }
 .output-save .btn { padding-inline: var(--space-12); }
 @media (pointer: coarse) {
-  .output-keys button { min-height: var(--touch-target); }
+  .output-keys button, .output-options .check { min-height: var(--touch-target); }
 }
 /* bp:phone */ @media (max-width: 420px) {
   .output-controls h2, .output-options, .output-actions { padding-inline: var(--space-12); }

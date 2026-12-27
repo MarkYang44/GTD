@@ -93,6 +93,8 @@ class RealContainerCoverTests(unittest.TestCase):
             ".ogg": ["-ac", "2", "-c:a", "vorbis", "-strict", "-2"],
             ".opus": ["-c:a", "libopus"],
         }[suffix]
+        if suffix == ".opus" and b" libopus " not in subprocess.check_output(["ffmpeg", "-v", "error", "-encoders"]):
+            codec_args = ["-c:a", "opus", "-strict", "-2"]
         self._ffmpeg(
             "-f", "lavfi", "-i", "sine=frequency=440:duration=0.2", *codec_args, str(target)
         )

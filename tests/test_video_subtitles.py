@@ -7,6 +7,12 @@ import unittest
 
 
 class SubtitleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Release FFmpeg copies H.264 streams but ships without the x264 encoder.
+        encoders = subprocess.check_output(["ffmpeg", "-v", "error", "-encoders"])
+        cls.video_encoder = "libx264" if b" libx264 " in encoders else "mpeg4"
+
     def module(self):
         self.assertIsNotNone(importlib.util.find_spec('video_subtitles'), 'subtitle engine must exist')
         import video_subtitles
@@ -36,7 +42,7 @@ class SubtitleTests(unittest.TestCase):
             src = Path(d)/'source.mp4'
             ass = Path(d)/'danmaku.ass'
             dst = Path(d)/'output.mkv'
-            subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=size=160x90:duration=1','-f','lavfi','-i','sine=duration=1','-c:v','libx264','-c:a','aac','-shortest',str(src)],check=True)
+            subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=size=160x90:duration=1','-f','lavfi','-i','sine=duration=1','-c:v',self.video_encoder,'-c:a','aac','-shortest',str(src)],check=True)
             ass.write_text(m.danmaku_ass('<i><d p="0,1,25,16777215">hello</d></i>'))
             m.mux_tracks(src,dst,[(ass,'zh','Danmaku')])
             result = json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(dst)]))
@@ -54,7 +60,7 @@ class SubtitleTests(unittest.TestCase):
         m = self.module()
         with tempfile.TemporaryDirectory() as d:
             src = Path(d)/'source.mp4'
-            subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=size=160x90:duration=1','-c:v','libx264',str(src)],check=True)
+            subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=size=160x90:duration=1','-c:v',self.video_encoder,str(src)],check=True)
             info = {'id':'x','title':'fixture','ext':'mp4','url':'https://example.invalid/video.mp4','subtitles':{'en':[{'ext':'srt','data':'1\n00:00:00,000 --> 00:00:00,800\nHello\n'}]}}
             result = m.package_subtitles(info,src,{'subtitles':True,'danmaku':True},{})
             self.assertEqual(result.suffix,'.mkv')
@@ -74,7 +80,7 @@ class SubtitleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             src, sub = Path(d)/'source.mp4', Path(d)/'text.srt'
             sub.write_text('1\n00:00:00,000 --> 00:00:00,800\nExisting\n')
-            subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=size=160x90:duration=1','-i',str(sub),'-c:v','libx264','-c:s','mov_text',str(src)],check=True)
+            subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=size=160x90:duration=1','-i',str(sub),'-c:v',self.video_encoder,'-c:s','mov_text',str(src)],check=True)
             info = {'subtitles': {}}
             result = m.package_subtitles(info, src, {'subtitles':True}, {})
             self.assertEqual(result.suffix, '.mkv')

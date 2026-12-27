@@ -49,6 +49,11 @@ def smoke(executable: Path, runtime: Path) -> None:
         clean_path = "/usr/bin:/bin:/usr/sbin:/sbin"
     clean_environment = dict(os.environ, PATH=clean_path)
     print(f"Smoke-testing {executable}", flush=True)
+    covers = runtime / "backend" / "_internal" / "assets" / "fallback_covers"
+    images = sorted(covers.glob("cover-*.jpg"))
+    if len(images) != 6 or any(not image.stat().st_size for image in images):
+        raise ValueError("Missing packaged fallback artwork")
+    print(f"Fallback artwork: {sum(image.stat().st_size for image in images):,} bytes", flush=True)
     for tool in ("node", "aria2c"):
         program = runtime / "bin" / (tool + executable.suffix)
         subprocess.run([str(program), "--version"], env=clean_environment, timeout=30, check=True)
@@ -57,7 +62,7 @@ def smoke(executable: Path, runtime: Path) -> None:
 
 
 def zip_directory(directory: Path, output: Path) -> None:
-    with ZipFile(output, "w", compression=ZIP_DEFLATED, compresslevel=6) as archive:
+    with ZipFile(output, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
         for entry in sorted(directory.rglob("*")):
             if entry.is_file():
                 archive.write(entry, entry.relative_to(directory.parent))

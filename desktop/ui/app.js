@@ -23,14 +23,14 @@ const dialogOpen = () => Boolean(document.querySelector("dialog[open]"));
 const isEditable = node => Boolean(node?.closest?.("textarea, select, [contenteditable='true'], input:not([type=checkbox], [type=radio], [type=button])"));
 
 function actionToast(action, count) {
-  return t({ cancel: "cancelledToast", retry: "retryingToast", redownload: "rerunToast" }[action] || "operationFinished", { count });
+  return t({ cancel: "cancelledToast", pause: "pauseToast", resume: "resumeToast", retry: "retryingToast", redownload: "rerunToast" }[action] || "operationFinished", { count });
 }
 
 async function operate(action, tasks, view) {
   if (state.busy || !tasks.length) return;
   notice(view, "");
   try {
-    if (action !== "cancel") {
+    if (!["cancel", "pause"].includes(action)) {
       const platforms = [...new Set(tasks.map(task => task.platform).filter(p => p && p !== "local"))];
       if (platforms.length) {
         const timer = setTimeout(() => notice(view, t("sessionChecking"), "info"), 250);
@@ -128,6 +128,13 @@ const shared = {
   newDownload,
   taskHandlers: view => ({
     onAction: (action, tasks) => operate(action, tasks, view),
+    onMove: view === "downloads" ? async (task, target, after) => {
+      try {
+        await service.moveTask(task, target, after);
+      } catch (error) {
+        showError(view, error);
+      }
+    } : null,
     onReveal: path => revealPath(path, view),
     onOpenLink: url => openSource(url, view),
     onCopy: copyValue,

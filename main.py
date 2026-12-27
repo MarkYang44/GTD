@@ -14,6 +14,7 @@ require_supported_python()
 
 import re
 import sys
+from functools import partial
 from pathlib import Path
 from typing import Optional
 
@@ -36,6 +37,7 @@ from downloader import (
     SOURCE,
     TURBO,
     VIDEO,
+    SUBTITLE,
     WAV,
     VideoTask,
     DownloadResult,
@@ -55,6 +57,7 @@ from media_profile import CODECS, normalize_output
 MEDIA_TYPE_NAMES = {
     VIDEO: "视频",
     AUDIO: "音频",
+    SUBTITLE: "字幕",
 }
 
 
@@ -121,8 +124,10 @@ def parse_command_line(
     index = 0
     while index < len(args):
         value = args[index]
-        if value == "--audio":
-            media_type = AUDIO
+        if value in ("--audio", "--subtitle-only"):
+            if media_type != VIDEO:
+                raise ValueError("--audio 与 --subtitle-only 不可同时使用或重复使用")
+            media_type = AUDIO if value == "--audio" else SUBTITLE
         elif value == "--flac":
             flac_alias = True
         elif value == "--turbo":
@@ -459,7 +464,7 @@ def get_urls_from_args() -> list[str]:
 def print_subtitle_result(result):
     status = result.get('subtitle_status')
     if status:
-        label = {'embedded': '字幕已内嵌', 'partial': '部分字幕已内嵌', 'unavailable': '字幕不可用'}.get(status, status)
+        label = {'exported': '已独立导出', 'embedded': '字幕已内嵌', 'partial': '部分字幕已内嵌', 'unavailable': '字幕不可用'}.get(status, status)
         print(f"     字幕: {label} · {result.get('subtitle_tracks', 0)} 条轨道")
         if result.get('subtitle_warnings'):
             print("     字幕提示: 部分内容无法获取或封装，视频已保留；请检查源站字幕与登录权限。")
@@ -470,6 +475,10 @@ def print_single_result(result: DownloadResult) -> None:
     print(f"  平台:     {result['platform']}")
     print(f"  标题:     {result['title']}")
     print(f"  保存路径: {result['filepath']}")
+    if result.get("media_type") == SUBTITLE:
+        print(f"  格式:     SRT · {result['filesize']}")
+        print_subtitle_result(result)
+        return
     if result.get("media_type") == AUDIO:
         print(f"  格式:     {result['format']}")
         source_codec = result.get("source_acodec", "未知")
@@ -520,6 +529,8 @@ def print_summary(
                     )
                     if result.get("audio_format_fallback"):
                         print("     源站未提供 FLAC，已自动回退至 MP3 V0")
+                elif result.get("media_type") == SUBTITLE:
+                    print(f"     SRT  |  文件大小: {result['filesize']}")
                 else:
                     print(
                         f"     分辨率: {result['resolution']}  |  "
@@ -576,7 +587,8 @@ def split_subtitle_flags(args):
 
 def split_output_flags(args):
     """Extract optional output choices, keeping case and whitespace inside templates."""
-    keys = {"--quality": "quality", "--codec": "codec", "--name-template": "template"}
+    keys = {"--quality": "quality", "--codec": "codec", "--name-template": "template",
+            "--start": "start", "--end": "end", "--language": "language", "--secondary-language": "secondary"}
     options = {}
     remaining = []
     preview = False
@@ -584,6 +596,10 @@ def split_output_flags(args):
     for arg in iterator:
         if arg == "--list-formats":
             preview = True
+        elif arg == "--clip":
+            if "start" in options or "end" in options:
+                raise ValueError("请只指定一组起止时间")
+            options.update(start=next(iterator, ""), end=next(iterator, ""))
         elif arg in keys:
             value = next(iterator, "")
             if not value.strip() or value.startswith("--") or keys[arg] in options:
@@ -603,14 +619,22 @@ def list_formats(inputs):
     if not inputs:
         raise ValueError("至少需要提供一个链接")
     failed = False
-    for index, preview, error in input_previews(inputs, resolve_collection):
+    for index, preview, error in input_previews(inputs, partial(resolve_collection, captions=True)):
         if error:
             print(f"❌ 输入 {index}：{format_cli_error(error)}")
             failed = True
             continue
         for entry in preview.entries:
             print(f"[{index}] {entry.title}")
-            rows = (entry.source or {}).get("variants", [])
+            source = entry.source or {}
+            rows = source.get("variants", [])
+            if source.get("duration"):
+                print(f"  时长 {source['duration']} 秒")
+            for chapter in source.get("chapters", []):
+                print(f"  章节 {chapter['title']}  --clip {chapter['start']} {chapter['end']}")
+            if source.get("languages"):
+                print("  可用字幕 " + ", ".join(row['code'] + (' (自动)' if row['automatic'] else '')
+                                               for row in source["languages"]))
             if not entry.selectable:
                 print("  条目不可用")
                 failed = True
@@ -668,6 +692,7 @@ def main() -> int:
             print(f"❌ 错误：{error}")
             print(
                 "   用法: python main.py [--audio [--flac | --audio-format FORMAT]] "
+                "[--clip START END] [--subtitle-only [--language en [--secondary-language zh]]] "
                 "[--list-formats] [--quality 1080p] [--codec h264] [--name-template '{title}'] "
                 "[--turbo] [--subtitles] [--auto-subtitles] [--danmaku] [--output-dir PATH] [--items all|1,3-5] <URL1> [URL2] ..."
             )

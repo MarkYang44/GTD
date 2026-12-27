@@ -81,6 +81,23 @@ def stage_system_media(runtime: Path) -> None:
     )
 
 
+def stage_covers(runtime: Path) -> Path:
+    """Make compact embedded artwork without modifying the source assets."""
+    covers = BUILD / "covers"
+    covers.mkdir(exist_ok=True)
+    ffmpeg = runtime / "bin" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+    for source in (ROOT / "assets" / "fallback_covers").glob("cover-*"):
+        if source.suffix == ".jpg":
+            shutil.copy2(source, covers)
+        elif source.suffix == ".png":
+            subprocess.run([
+                ffmpeg, "-nostdin", "-v", "error", "-y", "-i", source,
+                "-vf", "scale=1200:1200:force_original_aspect_ratio=decrease",
+                "-frames:v", "1", "-q:v", "3", covers / source.with_suffix(".jpg").name,
+            ], check=True)
+    return covers
+
+
 def stage_python(runtime: Path) -> None:
     env = dict(os.environ, PYINSTALLER_CONFIG_DIR=str(BUILD / "pyinstaller-cache"))
     command = [
@@ -89,7 +106,7 @@ def stage_python(runtime: Path) -> None:
         "--specpath", str(BUILD), "--workpath", str(BUILD / "python-work"),
         "--paths", str(ROOT), "--collect-submodules", "yt_dlp",
         "--collect-all", "yt_dlp_ejs", "--collect-all", "curl_cffi", "--collect-data", "certifi",
-        "--add-data", f"{ROOT / 'assets' / 'fallback_covers'}:assets/fallback_covers",
+        "--add-data", f"{stage_covers(runtime)}:assets/fallback_covers",
         str(ROOT / "desktop_backend.py"),
     ]
     subprocess.run(command, check=True, env=env, cwd=ROOT)

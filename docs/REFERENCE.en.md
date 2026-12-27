@@ -252,6 +252,11 @@ If aria2c is missing or fails, GTD automatically falls back to Standard Mode. Yo
 
 ## 3. Command-Line Mode
 
+Run `--list-formats URL` to see known chapter boundaries and available subtitle languages.
+
+- `--clip 00:10.5 01:20` or `--start 10.5 --end 80` selects a range of on-demand video, audio or subtitles. Omitting the start defaults to zero. Cuts can vary slightly.
+- `--subtitle-only` creates a standalone SRT. Add `--language en --secondary-language zh-hans` to combine two available tracks, or omit the second language to keep one. Use this separately from video subtitle flags.
+
 ### Option A: Interactive Batch Input
 
 From the project directory, with the virtual environment active, run (macOS and Windows):
@@ -458,13 +463,15 @@ Use the **Dark / Light** slider in the upper-right corner to switch themes. Dark
 
 > The download directory picker appears only on the Windows/macOS computer running Flask. Remote visitors still select a server directory; enter a server path manually if the picker is unavailable. The extraction page’s file chooser instead uploads a video explicitly selected on the device running the browser.
 
-### Cancel, Retry, and Download Again
+### Pause, resume, cancel and retry
+
+Pause standard transfers or move waiting items up or down. Resume starts a fresh transfer of that item.
 
 - **Cancel**: queued tasks are canceled immediately. Running standard tasks stop at the downloader's next cooperative checkpoint and clean up temporary files created by that attempt.
 - **aria2c turbo tasks**: once a task becomes non-interruptible, no cancel button is available; wait for it to finish. This is the intended Turbo Mode behavior.
 - **Retry**: failed or canceled tasks reenter the same queue, preserving attempt records (the latest 20 are restored after a restart). Non-retryable errors do not offer a retry action.
 - **Download again**: available only for completed tasks; creates a new task without overwriting the original file. New files use increasing suffixes such as `(2)` and `(3)`.
-- **Batch retention**: Task history is saved locally in `state/tasks.sqlite3` (override with the `GTD_HISTORY_PATH` environment variable), including source URLs (upload IDs and filenames for local extraction), output paths, and task results, but excluding cookie files and downloader internals. Up to 100 batches are retained by pruning the oldest finished batches; active batches are never pruned. Opening or refreshing the download homepage shows the character empty state instead of restoring a previous batch. Select a batch manually from Task history; it opens above any batches still running, and refreshing does not cancel background tasks. After a server restart, unfinished tasks become retryable `INTERRUPTED` failures and require a manual retry; no downloads start automatically, and downloaded files are kept.
+- **Batch retention**: Task history is saved locally in `state/tasks.sqlite3` (override with the `GTD_HISTORY_PATH` environment variable), including source URLs (upload IDs and filenames for local extraction), output paths, and task results, but excluding cookie files and downloader internals. GTD prunes the oldest finished batches above the 100-batch limit and retains active and paused work. Refreshing shows recoverable batches and leaves background tasks running. Use Task history to open other batches. An interrupted attempt keeps its `INTERRUPTED` record. Select **Resume** to start a fresh transfer with the previous settings. Completed files stay in place.
 
 ### Test Batch Downloads
 

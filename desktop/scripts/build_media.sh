@@ -87,7 +87,7 @@ fi
 
 (
   cd "$work/$ffmpeg"
-  ./configure --disable-autodetect --disable-shared --enable-static \
+  ./configure --enable-small --disable-debug --disable-autodetect --disable-shared --enable-static \
     --disable-doc --disable-ffplay --disable-devices --enable-indev=lavfi \
     --enable-libmp3lame --enable-zlib \
     "$ffmpeg_tls" --extra-cflags="-I$prefix/include" \

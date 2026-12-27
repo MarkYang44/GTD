@@ -38,12 +38,13 @@ def media_key(platform, url, carousel_index=None):
 def same_output(task, media_type, audio_format, subtitles, output_options=None):
     if task["media_type"] != media_type:
         return False
-    if media_type == "audio":
-        return task.get("audio_format") == audio_format
     # A different name or directory still leaves the same media on disk.
     previous, current = task.get("output_options") or {}, output_options or {}
+    if media_type == "audio" and task.get("audio_format") != audio_format:
+        return False
     return ((task.get("subtitle_options") or {}) == (subtitles or {})
-            and all(previous.get(key) == current.get(key) for key in ("quality", "codec")))
+            and all(previous.get(key) == current.get(key) for key in
+                    ("quality", "codec", "start", "end", "language", "secondary")))
 
 
 def mark_matches(payload, history, input_count):

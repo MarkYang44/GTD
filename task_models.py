@@ -9,7 +9,7 @@ from typing import Literal, TypedDict
 from output_files import _PreparedOutputDir
 
 
-TaskStatus = Literal["queued", "running", "running_uninterruptible",
+TaskStatus = Literal["queued", "paused", "running", "running_uninterruptible",
                      "completed", "failed", "cancelled"]
 TerminalStatus = Literal["completed", "failed", "cancelled"]
 
@@ -62,6 +62,7 @@ class TaskResult(TypedDict, total=False):
     source_abr_kbps: int | str | None
     subtitle_status: str
     subtitle_tracks: int
+    subtitle_languages: str
     subtitle_warnings: list[str]
     local_extraction: bool
     audio_stream_index: int
@@ -103,6 +104,8 @@ class TaskState(ProgressSnapshot, total=False):
     result: TaskResult | None
     progress: ProgressSnapshot | None
     postprocessing: ProgressSnapshot
+    queue_order: int
+    pause_requested: bool
     cancel_requested: bool
     _prepared_output_dir: _PreparedOutputDir | None
 

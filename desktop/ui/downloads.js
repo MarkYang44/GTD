@@ -15,18 +15,19 @@ let searchCache = { revision: -1, language: "", texts: new Map() };
 
 export function scopeOf(task, dismissed) {
   if (isActive(task)) return "active";
-  if (task.status === "queued") return "queued";
+  if (task.status === "queued" || task.status === "paused") return task.status;
   if (task.status === "failed") return dismissed.has(taskKey(task)) ? "dismissed" : "attention";
   return task.status === "completed" || task.status === "cancelled" ? task.status : "other";
 }
 
 // Counts come from batch summaries, so the sidebar is exact before every batch has loaded.
 export function scopeCounts(s) {
-  const counts = { all: 0, active: 0, queued: 0, attention: 0, completed: 0, cancelled: 0 };
+  const counts = { all: 0, active: 0, queued: 0, paused: 0, attention: 0, completed: 0, cancelled: 0 };
   for (const batch of s.batches) {
     counts.all += batch.total || 0;
     counts.active += batch.active || 0;
-    counts.queued += batch.queued || 0;
+    counts.queued += (batch.queued || 0) + (batch.paused || 0);
+    counts.paused += batch.paused || 0;
     counts.attention += batch.failed || 0;
     counts.completed += batch.completed || 0;
     counts.cancelled += batch.cancelled || 0;
@@ -81,8 +82,21 @@ function attentionActions(tasks) {
 
 function groupsFor(scope, tasks, dismissed) {
   const pick = name => tasks.filter(task => scopeOf(task, dismissed) === name);
-  if (scope === "active") return [{ id: "active", tasks: pick("active").sort(byStart) }];
-  if (scope === "queued") return [{ id: "queued", tasks: pick("queued").sort(byQueue) }];
+  const active = pick("active").sort(byStart);
+  const queued = pick("queued").sort(byQueue);
+  const paused = pick("paused").sort(byQueue);
+  const pausable = [...active, ...queued].filter(task => task.can_pause);
+  const pause = targets => targets.length ? [{
+    label: t("pauseAll"), icon: "pause", disabled: state.busy, run: () => handlers.onAction("pause", targets),
+  }] : [];
+  const activeGroup = { id: "active", label: t("section_active"), tasks: active,
+    actions: pause(scope === "all" ? pausable : active.filter(task => task.can_pause)) };
+  const queuedGroup = { id: "queued", label: t("section_queued"), tasks: queued,
+    actions: active.length && scope === "all" ? [] : pause(queued.filter(task => task.can_pause)) };
+  const pausedGroup = { id: "paused", label: t("paused"), tasks: paused,
+    actions: [{ label: t("resumeAll"), icon: "resume", disabled: state.busy, run: () => handlers.onAction("resume", paused) }] };
+  if (scope === "active") return [activeGroup];
+  if (scope === "queued") return [queuedGroup, pausedGroup].filter(group => group.tasks.length);
   if (scope === "attention") {
     const failed = pick("attention").sort(byFinish);
     return [{ id: "attention", label: failed.length ? t("failedCount", { count: failed.length }) : "", tasks: failed, actions: attentionActions(failed) }];
@@ -91,8 +105,7 @@ function groupsFor(scope, tasks, dismissed) {
   const attention = pick("attention").sort(byFinish);
   const finished = tasks.filter(task => ["completed", "cancelled", "dismissed", "other"].includes(scopeOf(task, dismissed))).sort(byFinish);
   return [
-    { id: "active", label: t("section_active"), tasks: pick("active").sort(byStart) },
-    { id: "queued", label: t("section_queued"), tasks: pick("queued").sort(byQueue) },
+    activeGroup, queuedGroup, pausedGroup,
     { id: "attention", label: t("section_failed"), tasks: attention, actions: attentionActions(attention) },
     ...byDay(finished, true),
   ].filter(group => group.tasks.length);
@@ -114,7 +127,8 @@ function summary(scope, counts, shown, query) {
   if (counts.active || counts.queued) {
     const parts = [];
     if (counts.active) parts.push(t("summaryDownloading", { count: counts.active }));
-    if (counts.queued) parts.push(t("summaryQueued", { count: counts.queued }));
+    if (counts.queued > counts.paused) parts.push(t("summaryQueued", { count: counts.queued - counts.paused }));
+    if (counts.paused) parts.push(t("pausedCount", { count: counts.paused }));
     const speed = speedOf(allTasks());
     if (speed > 0) parts.push(`${speed.toFixed(speed >= 100 ? 0 : 1)} MB/s`);
     return parts.join(" · ");

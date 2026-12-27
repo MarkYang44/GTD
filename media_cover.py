@@ -51,7 +51,8 @@ class CoverOutcome:
 
 def fallback_cover_paths() -> tuple[Path, ...]:
     """Return the bundled fallback assets in their stable display order."""
-    return tuple(_FALLBACK_DIR / name for name in _FALLBACK_NAMES)
+    paths = (_FALLBACK_DIR / name for name in _FALLBACK_NAMES)
+    return tuple(path if path.is_file() else path.with_suffix(".jpg") for path in paths)
 
 
 def _image_data(path: Path) -> tuple[bytes, str]:

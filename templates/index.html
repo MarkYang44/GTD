@@ -104,7 +104,7 @@
       </div>
       <div class="card-actions">
         <div class="btn-row">
-          <button class="btn btn-primary" id="videoDownloadButton" type="button" onclick="startDownload('video')"><span data-guide-copy="zh">下载视频</span><span data-guide-copy="en">Download video</span> <span class="btn-arrow" aria-hidden="true">↘</span></button>
+          <button class="btn btn-primary" id="videoDownloadButton" type="button" onclick="startDownload('video')"><span id="downloadMovie"><span data-guide-copy="zh">下载视频</span><span data-guide-copy="en">Download video</span></span><span id="downloadSrt" hidden><span data-guide-copy="zh">下载字幕</span><span data-guide-copy="en">Download subtitles</span></span> <span class="btn-arrow" aria-hidden="true">↘</span></button>
           <button class="btn btn-quiet" id="videoClearButton" type="button" onclick="clearInput('video')"><span data-guide-copy="zh">清空</span><span data-guide-copy="en">Clear</span></button>
         </div>
         <p class="card-notice" id="videoNotice" role="alert" hidden></p>
@@ -245,6 +245,7 @@
 
 <script defer src="{{ url_for('static', filename='js/motion.js') }}"></script>
 <script defer src="{{ url_for('static', filename='js/task_api.js') }}"></script>
+<script defer src="{{ url_for('section_controls') }}"></script>
 <script defer src="{{ url_for('static', filename='js/output.js') }}"></script>
 <script defer src="{{ url_for('static', filename='js/index.js') }}"></script>
 </body>

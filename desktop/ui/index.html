@@ -6,12 +6,17 @@
   <meta name="description" content="GTD Desktop — Generalized Transmedia Downloader">
   <link rel="icon" href="./brand.png">
   <link rel="stylesheet" href="./styles.css">
+  <script src="./sections.js"></script>
   <script type="module" src="./app.js"></script>
   <title>GTD Desktop</title>
 </head>
 <body>
   <svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
     <defs>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3"/></symbol>
+      <symbol id="i-resume" viewBox="0 0 24 24"><path d="M6 4.5 19 12 6 19.5z"/></symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 4v16M5 11l7-7 7 7"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v16M5 13l7 7 7-7"/></symbol>
       <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 19.5h14"/></symbol>
       <symbol id="i-extract" viewBox="0 0 24 24"><path d="M9 17.5V6l10-2v11.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></symbol>
       <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
@@ -119,6 +124,7 @@
                   <legend class="sr-only" data-copy="downloadMode">Download type</legend>
                   <label><input type="radio" name="composer-media" value="video" checked><span><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg><span data-copy="video">Video</span></span></label>
                   <label><input type="radio" name="composer-media" value="audio"><span><svg class="icon" aria-hidden="true"><use href="#i-audio"/></svg><span data-copy="audio">Audio</span></span></label>
+                  <label><input type="radio" name="composer-media" value="subtitle"><span><svg class="icon" aria-hidden="true"><use href="#i-captions"/></svg><span data-copy="subtitle">Subtitles</span></span></label>
                 </fieldset>
                 <button type="button" class="property" id="composer-output" aria-haspopup="dialog" aria-controls="output-dialog"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="property-value"></span></button>
                 <button type="button" class="property" id="composer-format" aria-haspopup="menu" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-audio"/></svg><span class="property-value"></span><svg class="icon property-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
@@ -130,7 +136,9 @@
                 <button type="submit" class="button primary" id="composer-submit"><svg class="icon button-icon" aria-hidden="true"><use href="#i-download"/></svg><svg class="icon button-spinner spinning" aria-hidden="true"><use href="#i-spinner"/></svg><span class="button-label">Download</span></button>
               </div>
             </div>
-            <p class="composer-hint" id="composer-hint"></p>
+            <div class="composer-guidance"><p class="composer-hint" id="composer-hint"></p>
+              <button type="button" class="clear-clip" id="clear-clip" data-copy="clearClip" hidden>Clear clip</button>
+            </div>
           </form>
           <div class="callout" id="composer-notice" role="status" hidden></div>
           <div class="callout" id="downloads-notice" role="status" hidden></div>
@@ -300,6 +308,7 @@
           <div id="output-rows"></div>
         </details>
       </section>
+      <section class="output-group" id="output-section"></section>
       <section class="output-group" aria-labelledby="template-label">
         <label id="template-label" for="output-template" data-copy="nameTemplate">Filename template</label>
         <input type="text" id="output-template" maxlength="120" autocomplete="off" spellcheck="false" data-placeholder="defaultNaming" aria-describedby="template-hint template-example">

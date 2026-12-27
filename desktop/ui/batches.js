@@ -5,7 +5,7 @@ import { $, button, dayKey, dayLabel, element, formatClock, formatDateTime, icon
 import { SelectionBar, TaskList, emptyState, isActive, taskKey } from "./tasks.js";
 import { PAGE_SIZE, ctx, state, t, update } from "./store.js";
 
-const FILTERS = ["all", "active", "queued", "failed", "completed", "cancelled"];
+const FILTERS = ["all", "active", "queued", "paused", "failed", "completed", "cancelled"];
 let list;
 let bar;
 let shared;
@@ -30,7 +30,7 @@ function info(batch) {
 
 export function batchKind(batch) {
   if (info(batch)?.local) return "local";
-  return batch.media_type === "audio" ? "audio" : "video";
+  return batch.media_type || "video";
 }
 
 export function batchName(batch) {
@@ -123,11 +123,12 @@ function renderBatchList(s) {
     if (renderKey !== view.key) {
       view.key = renderKey;
       const kind = batchKind(batch);
-      view.kind.firstElementChild.firstElementChild.setAttribute("href", `#i-${{ local: "extract", audio: "audio", video: "video" }[kind]}`);
+      view.kind.firstElementChild.firstElementChild.setAttribute("href", `#i-${{ local: "extract", audio: "audio", video: "video", subtitle: "captions" }[kind]}`);
       const name = batchName(batch);
       setText(view.name, name);
       view.item.title = name;
       view.sub.replaceChildren(element("span", "", [formatClock(batch.created_at, s.language), t("batchItems", { count: batch.total })].join(" · ")));
+      if (batch.paused) view.sub.append(element("span", "batch-pending", ` · ${t("pausedCount", { count: batch.paused })}`));
       if (batch.failed) view.sub.append(element("span", "batch-failed", ` · ${t("batchFailed", { count: batch.failed })}`));
       else if (batch.active || batch.queued) view.sub.append(element("span", "batch-pending", ` · ${t("batchActive", { count: (batch.active || 0) + (batch.queued || 0) })}`));
       view.item.querySelector(".status-bar")?.remove();
@@ -171,6 +172,7 @@ function renderBatchHeader(s, batch, tasks) {
     element("span", "", formatDateTime(batch.created_at, s.language)),
     element("span", "", t("batchProgress", { completed: batch.completed || 0, total: batch.total })),
   );
+  if (batch.paused) facts.append(element("span", "", t("pausedCount", { count: batch.paused })));
   if (batch.failed) facts.append(element("span", "failed", t("batchFailed", { count: batch.failed })));
   if (batch.active || batch.queued) facts.append(element("span", "", t("batchActive", { count: (batch.active || 0) + (batch.queued || 0) })));
   const chips = element("p", "batch-settings");
