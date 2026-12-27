@@ -46,7 +46,8 @@ case "$(uname -s)/$(uname -m)" in
   MINGW*/x86_64|UCRT*/x86_64)
     jobs=${GTD_BUILD_JOBS:-$(nproc)}
     suffix=.exe
-    ffmpeg_flags=(--enable-mediafoundation --enable-schannel "--extra-ldflags=-static -static-libgcc")
+    # FFmpeg 8.1's Media Foundation encoder needs D3D11 types even for CPU input.
+    ffmpeg_flags=(--enable-mediafoundation --enable-d3d11va --enable-schannel "--extra-ldflags=-static -static-libgcc")
     aria_tls=--with-wintls
     aria_static=yes
     tool_ldflags='-static -static-libgcc -static-libstdc++'
