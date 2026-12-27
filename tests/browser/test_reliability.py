@@ -38,7 +38,9 @@ class BrowserReliabilityTests(unittest.TestCase):
             else:
                 os.environ['GTD_HISTORY_PATH'] = previous
         cls.addClassCleanup(app.task_manager.shutdown)
-        cls.server = make_server('127.0.0.1', 0, app.app, request_handler=QuietHandler)
+        # WebKit can open speculative connections while loading the form. An
+        # idle connection must not block asset requests or the live planner.
+        cls.server = make_server('127.0.0.1', 0, app.app, threaded=True, request_handler=QuietHandler)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         def stop_server():
@@ -92,6 +94,85 @@ class BrowserReliabilityTests(unittest.TestCase):
 
     def tearDown(self):
         self.assertEqual(self.errors, [], 'browser JavaScript errors')
+
+    def test_output_settings_real_planner_storage_and_download_payload(self):
+        page = self.page
+        page.route("**/api/output-plan", lambda route: route.continue_())
+        page.route("**/api/capabilities", lambda route: route.fulfill(json={"aria2c_available": True}))
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(self.url)
+        page.fill("#videoUrls", "https://youtube.test/demo")
+        page.fill("#videoDownloadDir", "/Movies/旅行 Clips")
+        page.locator("#videoTurboToggle").locator("..").click()
+        page.locator("#videoSubtitlesToggle").locator("..").click()
+        page.click("#videoOpenOutput")
+        page.select_option("#videoQuality", "720p")
+        page.select_option("#videoCodec", "h264")
+        page.fill("#videoTemplate", "../{title}")
+        expect(page.locator("#videoTemplate")).to_have_attribute("aria-invalid", "true")
+        expect(page.locator("#videoApply")).to_be_disabled()
+        page.fill("#videoTemplate", "{index} ")
+        page.click('#videoOutput [data-token="title"]')
+        expect(page.locator("#videoExample")).to_contain_text("001 Ocean Light.mkv")
+        long_name = "文档资料" * 10
+        page.fill("#videoPresetName", long_name)
+        page.click("#videoPresetSave")
+        expect(page.locator("#videoPreset")).to_have_value(long_name)
+        self.assertGreaterEqual(page.locator("#videoPreset").bounding_box()["height"], 44)
+        self.assertTrue(page.locator("#videoOutputFields").evaluate(
+            "el => el.scrollWidth <= el.clientWidth + 2"))
+        self.assertNotIn("youtube.test", page.evaluate("localStorage.getItem('gtd.output.v1.video')"))
+        page.reload()
+        page.fill("#videoUrls", "https://youtube.test/demo")
+        page.click("#videoOpenOutput")
+        page.select_option("#videoPreset", long_name)
+        expect(page.locator("#videoQuality")).to_have_value("720p")
+        page.keyboard.press("Escape")
+        expect(page.locator("#videoDownloadDir")).to_have_value("")
+        expect(page.locator("#videoSubtitlesToggle")).not_to_be_checked()
+        page.click("#videoOpenOutput")
+        page.select_option("#videoPreset", long_name)
+        with page.expect_request("**/api/preview") as request:
+            page.click("#videoInspect")
+        expected = {"quality": "720p", "codec": "h264", "template": "{index} {title}"}
+        self.assertEqual(request.value.post_data_json["output_options"], expected)
+        expect(page.locator("#videoOpenOutput")).to_be_disabled()
+        with page.expect_request("**/api/download") as request:
+            page.click("#collectionSubmitButton")
+        data = request.value.post_data_json
+        self.assertEqual(data["output_options"], expected)
+        self.assertEqual(data["download_dir"], "/Movies/旅行 Clips")
+        self.assertEqual(data["speed_mode"], "turbo")
+        self.assertTrue(data["subtitle_options"]["subtitles"])
+
+    def test_output_single_preview_is_read_only_and_audio_stays_separate(self):
+        page = self.page
+        page.route("**/api/output-plan", lambda route: route.continue_())
+        page.route("**/api/preview", lambda route: route.fulfill(json={
+            "preview_id": "first", "is_single": True, "requires_selection": False, "entries": [{
+                "id": "one", "title": "Sample", "position": 1, "selectable": True, "codec_fallback": True,
+                "variant": {"resolution": "1280×720", "codec": "vp9", "bytes": 1048576, "fps": 24},
+                "filename": "<b>sample</b>.mp4",
+            }]}))
+        page.goto(self.url)
+        page.fill("#videoUrls", "https://youtube.test/first")
+        page.click("#videoOpenOutput")
+        page.select_option("#videoQuality", "1080p")
+        page.click("#videoInspect")
+        expect(page.locator("#collectionPreviewList")).to_contain_text("1280×720 · 24 fps · VP9")
+        expect(page.locator("#collectionPreviewList")).to_contain_text("<b>sample</b>.mp4")
+        self.assertNotIn("/api/download", self.posts)
+        page.click('[onclick="cancelCollectionPreview()"]')
+        page.fill("#audioUrls", "https://youtube.test/audio")
+        page.click("#audioOpenOutput")
+        page.fill("#audioTemplate", "{title}")
+        expect(page.locator("#audioExample")).to_contain_text("Ocean Light.mp3")
+        page.click("#audioApply")
+        with page.expect_request("**/api/download") as request:
+            page.click("#audioDownloadButton")
+        data = request.value.post_data_json
+        self.assertEqual(data["output_options"], {"template": "{title}"})
+        self.assertNotIn("subtitle_options", data)
 
     def test_duplicate_partial_failure_and_saved_override(self):
         from test_desktop_workspace import MIXED_PREVIEW

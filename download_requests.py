@@ -1,7 +1,9 @@
 """Turn Web download inputs into a validated submission, without Flask state."""
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
+import unicodedata
 from urllib.parse import urlparse
 
 from collection_resolver import PreviewStore, select_preview_entries
@@ -9,6 +11,7 @@ from audio_output import AUDIO_FORMATS, MP3
 from bilibili_acceleration import SPEED_MODES, STANDARD
 from download_options import DownloadPreferences, MEDIA_TYPES, VIDEO
 from media_sources import make_task, normalize_url
+from media_profile import normalize_output
 from output_files import _PreparedOutputDir, prepare_output_dir
 from task_control import TaskSeed
 from subtitle_preferences import normalize_subtitle_options
@@ -47,6 +50,7 @@ def download_settings(body):
     audio_format = body.get("audio_format", MP3)
     try:
         subtitles = normalize_subtitle_options(body.get("subtitle_options"), media_type)
+        output = normalize_output(body.get("output_options"), media_type)
     except ValueError as error:
         raise _invalid(str(error)) from error
     for value, allowed, message in (
@@ -59,7 +63,30 @@ def download_settings(body):
     directory = body.get("download_dir")
     if directory is not None and not isinstance(directory, str):
         raise _invalid("download_dir 必须是路径字符串")
-    return DownloadPreferences(media_type, audio_format, speed_mode), subtitles, directory
+    return DownloadPreferences(media_type, audio_format, speed_mode, output), subtitles, directory
+
+
+def normalize_presets(items):
+    """Only persist output intent, never pasted links, credentials or extractor arguments."""
+    if not isinstance(items, list) or len(items) > 24:
+        raise _invalid("最多保存 24 个预设 / Save up to 24 presets.")
+    seen = set()
+    result = []
+    keys = {"name", "media_type", "audio_format", "speed_mode", "subtitle_options", "output_options", "download_dir"}
+    for item in items:
+        if not isinstance(item, dict) or item.keys() - keys or not isinstance(item.get("name"), str):
+            raise _invalid("预设格式无效 / Invalid preset.")
+        name = unicodedata.normalize("NFC", item["name"].strip())
+        if not name or not name.isprintable() or len(name) > 40 or name.casefold() in seen:
+            raise _invalid("请使用不重复的预设名称，最多 40 字符 / Use a unique name of up to 40 characters.")
+        seen.add(name.casefold())
+        preferences, subtitles, directory = download_settings(item)
+        if directory and (not Path(directory).is_absolute() or "\x00" in directory or len(directory) > 4096):
+            raise _invalid("请选择绝对路径 / Choose an absolute folder path.")
+        result.append(dict(name=name, download_dir=directory or "", media_type=preferences.media_type,
+                           audio_format=preferences.audio_format, speed_mode=preferences.speed_mode,
+                           subtitle_options=subtitles, output_options=preferences.output_options))
+    return result
 
 
 def _preview_seeds(body, previews):

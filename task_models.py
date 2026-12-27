@@ -90,6 +90,7 @@ class TaskState(ProgressSnapshot, total=False):
     speed_mode: str
     download_dir: str | None
     subtitle_options: dict[str, bool]
+    output_options: dict[str, str]
     speed_mode_used: str | None
     turbo_fallback: bool
     output_version: int

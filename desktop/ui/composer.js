@@ -1,6 +1,8 @@
 // The add bar at the top of Downloads: links (or one local video) plus the options that apply to them.
 // Options persist between launches; a one-off folder choice lasts until the app restarts.
 import { checkCookies } from "./cookie-check.js";
+import { openOutput } from "./output.js";
+import { codecs, limits, outputSummary } from "./output-values.js";
 import { errorParts } from "./strings.js";
 import { $, fillCallout, isMac, setText, toast } from "./ui.js";
 import { toggleMenu } from "./menu.js";
@@ -21,7 +23,11 @@ const options = {
   automatic: saved.subtitles === true && saved.automatic === true,
   danmaku: saved.danmaku === true,
   turbo: saved.turbo === true,
+  quality: limits.includes(saved.quality) ? saved.quality : "",
+  codec: Object.hasOwn(codecs, saved.codec) ? saved.codec : "",
+  template: typeof saved.template === "string" ? saved.template : "",
 };
+let inspection = null;
 const local = { file: "", folder: "", busy: false, checking: false, error: null };
 const field = $("composer-links");
 
@@ -63,11 +69,39 @@ function collectOptions() {
   if (options.media === "video") {
     request.subtitle_options = { subtitles: options.subtitles, automatic: options.subtitles && options.automatic, danmaku: options.danmaku };
   }
+  const output = {};
+  if (options.media === "video" && options.quality) output.quality = options.quality;
+  if (options.media === "video" && options.codec) output.codec = options.codec;
+  if (options.template) output.template = options.template;
+  if (Object.keys(output).length) request.output_options = output;
   return request;
+}
+
+function editOutput() {
+  const inputs = readLinks();
+  const initial = { ...collectOptions(), download_dir: local.folder };
+  // A custom folder, like the normal picker, lasts for this session.
+  openOutput(initial, inputs.length <= MAX_LINKS ? inputs : [], (data, preview) => {
+    const profile = data.output_options;
+    options.media = data.media_type;
+    if (data.media_type === "video") {
+      options.quality = profile.quality || "";
+      options.codec = profile.codec || "";
+      for (const key of ["subtitles", "automatic", "danmaku"]) options[key] = !!data.subtitle_options[key];
+    } else {
+      options.audioFormat = data.audio_format;
+    }
+    options.template = profile.template || "";
+    options.turbo = data.speed_mode === "turbo";
+    save("composer", options);
+    inspection = preview && { source: field.value, result: preview };
+    useFolder(data.download_dir || defaultFolder());
+  }, inspection?.source === field.value ? inspection.result : null);
 }
 
 // New tasks should be visible right away: leave scopes that would filter them out.
 function afterAdd(response, source, retryIndices = []) {
+  inspection = null;
   let retained = 0;
   if (source != null && field.value === source) {
     const retry = readLinks().filter((_, i) => retryIndices.includes(i + 1));
@@ -109,7 +143,9 @@ async function submit() {
     if (!await checkCookies({ inputs })) return;
     local.checking = false;
     render();
-    const result = await previewLinks(inputs, request);
+    const reuse = inspection?.source === source && !inspection.result.entries.some(e => e.error_code)
+      ? inspection.result.preview_id : undefined;
+    const result = await previewLinks(inputs, request, reuse);
     const selectable = result.entries.filter(entry => entry.selectable).slice(0, MAX_SELECTED).map(entry => entry.id);
     if (result.requires_selection) {
       openCollection({ result, options: request, returnFocus: field,
@@ -312,6 +348,14 @@ export function render() {
     input.disabled = local.busy;
   }
   $("composer-media").hidden = extracting;
+  const output = $("composer-output");
+  output.hidden = extracting;
+  output.disabled = local.busy || !ready;
+  const summary = options.media === "video" ? outputSummary(options, t) : t("presets");
+  setText(output.querySelector(".property-value"), summary);
+  output.title = [t("outputTip"), summary, options.template].filter(Boolean).join(" · ");
+  output.setAttribute("aria-label", t("outputOptions") + " · " + output.title);
+  output.dataset.custom = String(Boolean(collectOptions().output_options));
   const format = $("composer-format");
   format.hidden = !extracting && options.media !== "audio";
   const formatValue = t(`formatLabel_${extracting ? options.extractFormat : options.audioFormat}`);
@@ -368,6 +412,7 @@ $("composer").addEventListener("submit", event => {
   submit();
 });
 field.addEventListener("input", () => {
+  inspection = null;
   autogrow();
   if (local.error && readLinks().length <= MAX_LINKS) local.error = null;
   if (readLinks().length > MAX_LINKS) local.error = { message: t("linkLimit") };
@@ -383,6 +428,7 @@ field.addEventListener("keydown", event => {
 for (const input of document.querySelectorAll('input[name="composer-media"]')) {
   input.addEventListener("change", () => setOption("media", input.value));
 }
+$("composer-output").addEventListener("click", editOutput);
 $("composer-format").addEventListener("click", event => onMenu(event.currentTarget, formatMenu));
 $("composer-tracks").addEventListener("click", event => onMenu(event.currentTarget, tracksMenu));
 $("composer-folder").addEventListener("click", event => onMenu(event.currentTarget, folderMenu));

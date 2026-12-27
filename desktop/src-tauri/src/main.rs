@@ -135,6 +135,25 @@ async fn smoke_test(connection: Connection, runtime: &Path, root: &Path) -> Resu
             return Err("Packaged yt-dlp-ejs is unavailable.".into());
         }
     }
+    // Use only the disposable smoke-test profile. Exercise both IPC routes
+    // and verify that a packaged backend has the full naming / preset stack.
+    let profile = json!({
+        "quality":"720p", "codec":"h264", "template":"{index} {title} [{quality}]"
+    });
+    let plan = connection
+        .api("/api/output-plan", Some(json!({"output_options":profile})))
+        .await?;
+    if plan["sample"] != true || plan["filename"] != "001 Ocean Light [720p].mp4" {
+        return Err("The packaged filename planner returned an unexpected result.".into());
+    }
+    let preset = json!({"name":"旅行", "output_options":profile});
+    connection
+        .api("/api/desktop/settings", Some(json!({"presets":[preset]})))
+        .await?;
+    let prefs = connection.api("/api/desktop/settings", None).await?;
+    if prefs["presets"][0]["output_options"] != profile {
+        return Err("Desktop presets did not survive a settings round trip.".into());
+    }
     // Exercise the packaged preflight without network access or the user's sessions.
     let expired = root.join("过期 cookies.txt");
     std::fs::write(

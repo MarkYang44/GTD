@@ -47,6 +47,26 @@ BRIDGE = r"""
         return structuredClone(settings);
       case '/api/capabilities':
         return {aria2c_available: true, default_download_dir: '/media/GTD'};
+      case '/api/output-plan': {
+        const {output_options: options, media_type, audio_format, entry_id, subtitle_options} = args.body;
+        if (options.template?.includes('/')) throw JSON.stringify({
+          error_code: 'INVALID_REQUEST', message: '模板不能包含路径 / Use a filename without paths.',
+        });
+        const sample = !entry_id;
+        const variants = sample || media_type === 'audio' ? [] : [
+          {resolution:'3840×2160', codec:'av1', quality:'2160p', fps:60, bytes:1264000000},
+          {resolution:'1920×1080', codec:'h264', quality:'1080p', fps:30, bytes:324800000},
+          {resolution:'1280×720', codec:'vp9', quality:'720p', fps:30, bytes:129600000},
+        ];
+        const allowed = variants.filter(v => !options.quality || parseInt(v.quality) <= parseInt(options.quality));
+        const variant = allowed.find(v => v.codec === options.codec) || allowed[0];
+        const fields = {index:entry_id === 'two' ? '002':'001', uploader:'Studio', title:sample ? 'Ocean Light' : 'Kyoto Walk',
+                        quality:variant?.quality || '1080p', codec:'H.264', platform:'YouTube'};
+        const ext = media_type === 'audio' ? audio_format : subtitle_options?.subtitles ? 'mkv' : 'mp4';
+        const filename = (options.template || '{title}').replace(/\{(\w+)\}/g, (_, k) => fields[k] || 'NA') + '.' + ext;
+        return {sample, filename, variants, variant, unavailable:Boolean(variants.length && !variant),
+                codec_fallback:Boolean(variant && options.codec && variant.codec !== options.codec)};
+      }
       case '/api/preview':
         if (window.previewResult) return structuredClone(window.previewResult);
         if (!args.body.inputs[0].includes('list=')) {
@@ -181,10 +201,10 @@ SUPPORT_BRIDGE = r"""
     window.calls.push({command, args});
     if (window.supportFailure) throw new Error('secret=do-not-print');
     if (args.path.endsWith('/updates')) return window.releases || {
-      app: {current: '0.2.7', latest: 'v0.2.8', status: 'available'},
+      app: {current: '0.3.0', latest: 'v0.3.1', status: 'available'},
       engine: {current: '2026.12.12', latest: '2026.12.12', status: 'current'},
     };
-    return {current: '0.2.7', platform: 'private', system: 'Darwin', release: '15.7', machine: 'arm64',
+    return {current: '0.3.0', platform: 'private', system: 'Darwin', release: '15.7', machine: 'arm64',
       tools: {ffmpeg:'8.1.3', ffprobe:'8.1.3', node:'24.22.3', aria2c:'1.37.0'},
       python: '3.13.9', engine: '2026.12.12', ejs: '0.9.0', folder: {status: 'writable', free_mib: 124812},
       task: args.body.task_id ? {platform:'youtube', media_type:'video', error_code:'AUTH_REQUIRED', attempts:2,
@@ -228,6 +248,117 @@ class DesktopWorkspaceTest(unittest.TestCase):
 
     def call_body(self, path, page=None):
         return (page or self.page).evaluate("(path) => window.calls.findLast(call => call.args.path === path).args.body", path)
+
+    def test_output_inspect_apply_and_submit_with_cookie_gate(self):
+        page = self.page
+        page.set_viewport_size({"width": 680, "height": 550})
+        page.evaluate("window.cookieChecks = [{platform:'youtube',status:'missing'}]")
+        page.fill("#composer-links", "https://youtube.test/clip")
+        page.click("#composer-output")
+        expect(page.locator("#template-example")).to_contain_text("Ocean Light.mp4")
+        page.click("#output-inspect")
+        page.locator("#cookie-check .primary").click()
+        expect(page.locator("#output-estimate")).to_contain_text("3840×2160")
+        page.click("#output-variants summary")
+        page.click('[data-format="1080p-h264"]')
+        expect(page.locator('[data-format="1080p-h264"]')).to_have_attribute("aria-pressed", "true")
+        expect(page.locator("#output-quality")).to_have_value("1080p")
+        expect(page.locator("#output-codec")).to_have_value("h264")
+        page.click("#output-variants summary")
+        page.fill("#output-template", "../{title}")
+        expect(page.locator("#output-error")).to_be_visible()
+        expect(page.locator("#output-apply")).to_be_disabled()
+        page.fill("#output-template", "{index} {title} ")
+        page.click('[data-token="quality"]')
+        expect(page.locator("#template-example")).to_contain_text("001 Kyoto Walk 1080p.mp4")
+        page.click("#output-more summary")
+        page.check("#output-subtitles")
+        page.check("#output-automatic")
+        page.click("#output-choose")
+        expect(page.locator("#template-example")).to_contain_text(".mkv")
+        page.click("#preset-new")
+        page.fill("#preset-name", "Archive")
+        page.click("#preset-save")
+        expect(page.locator("#preset-status")).to_contain_text("saved")
+        item, = self.call_body("/api/desktop/settings")["presets"]
+        self.assertNotIn("youtube.test", str(item))
+        self.assertEqual(item["output_options"], {"quality": "1080p", "codec": "h264", "template": "{index} {title} {quality}"})
+        page.click("#output-reset")
+        expect(page.locator("#output-quality")).to_have_value("best")
+        page.select_option("#output-preset", "Archive")
+        page.click("#output-apply")
+        expect(page.locator("#composer-output")).to_be_focused()
+        expect(page.locator("#composer-output")).to_contain_text("1080p · H.264")
+        page.click("#composer-submit")
+        expect(page.locator("#composer-links")).to_have_value("")
+        payload = self.call_body("/api/download")
+        self.assertEqual(payload["output_options"], item["output_options"])
+        self.assertEqual(payload["download_dir"], "/media/新的目录")
+        self.assertTrue(payload["subtitle_options"]["automatic"])
+        self.assertEqual(self.call_body("/api/preview")["reuse_preview_id"], "single")
+
+    def test_output_long_preset_and_minimum_layout(self):
+        page = self.page
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.click("#composer-output")
+        page.click("#preset-new")
+        name = "文档资料" * 10
+        page.fill("#preset-name", name)
+        page.click("#preset-save")
+        expect(page.locator("#output-preset")).to_have_value(name)
+        self.assertGreaterEqual(page.locator("#output-preset").bounding_box()["height"], 34)
+        page.click("#preset-edit")
+        self.assertTrue(page.locator(".output-body").evaluate(
+            "el => el.scrollWidth <= el.clientWidth + 2"))
+        page.click("#preset-cancel")
+        page.keyboard.press("Escape")
+        expect(page.locator("#output-dialog")).not_to_be_visible()
+        page.set_viewport_size({"width": 680, "height": 550})
+        for left, right in (("media", "output"), ("tracks", "turbo")):
+            boxes = [page.locator(f"#composer-{control}").bounding_box()
+                     for control in (left, right)]
+            self.assertAlmostEqual(boxes[0]["y"], boxes[1]["y"], delta=3)
+
+    def test_output_preset_rename_delete_and_cancel_preserve_input(self):
+        page = self.page
+        page.fill("#composer-links", "https://youtube.test/watch?list=demo")
+        page.click("#composer-output")
+        page.click("#output-inspect")
+        page.select_option("#output-source", "two")
+        page.select_option("#output-quality", "360p")
+        expect(page.locator("#output-estimate")).to_contain_text("Raise the quality limit")
+        page.select_option("#output-quality", "720p")
+        page.select_option("#output-codec", "h264")
+        expect(page.locator("#output-estimate")).to_contain_text("Preferred codec unavailable")
+        page.select_option("#output-format", "mp3")
+        page.fill("#output-template", "{index} {title}")
+        expect(page.locator("#template-example")).to_contain_text("002 Kyoto Walk.mp3")
+        page.click("#preset-new")
+        page.fill("#preset-name", "Audio")
+        page.press("#preset-name", "Enter")
+        expect(page.locator("#output-preset")).to_have_value("Audio")
+        item, = self.call_body("/api/desktop/settings")["presets"]
+        self.assertEqual(item["output_options"], {"template": "{index} {title}"})
+        page.click("#preset-new")
+        page.fill("#preset-name", "audio")
+        page.click("#preset-save")
+        expect(page.locator("#preset-status")).to_contain_text("unique name")
+        page.click("#preset-cancel")
+        page.click("#preset-edit")
+        page.fill("#preset-name", "Music")
+        page.click("#preset-save")
+        expect(page.locator("#output-preset")).to_have_value("Music")
+        page.click("#preset-edit")
+        page.click("#preset-delete")
+        expect(page.locator("#preset-delete")).to_contain_text("Confirm")
+        page.click("#preset-delete")
+        expect(page.locator("#preset-status")).to_contain_text("removed")
+        self.assertEqual(self.call_body("/api/desktop/settings")["presets"], [])
+        page.keyboard.press("Escape")
+        expect(page.locator("#composer-output")).to_be_focused()
+        expect(page.locator("#composer-output")).to_contain_text("Best quality")
+        expect(page.locator("#composer-links")).to_have_value("https://youtube.test/watch?list=demo")
+        self.assertFalse(page.evaluate("window.calls.some(c => c.args.path === '/api/download')"))
 
     def test_mixed_preview_skips_duplicates_retains_failure_and_allows_override(self):
         page = self.page
@@ -309,8 +440,8 @@ class DesktopWorkspaceTest(unittest.TestCase):
         self.assertEqual(self.call_body("/api/desktop/updates", page), {})
         page.locator("#support-body button").click()
         self.assertEqual(page.evaluate("calls.findLast(c=>c.command==='open_link').args.url"),
-                         "https://github.com/MarkYang44/GTD/releases/tag/v0.2.8")
-        page.evaluate("""window.releases = {app:{current:'0.2.7',status:'limited'},
+                         "https://github.com/MarkYang44/GTD/releases/tag/v0.3.1")
+        page.evaluate("""window.releases = {app:{current:'0.3.0',status:'limited'},
                      engine:{current:'2026.11.23',latest:'javascript:evil',status:'available'}}""")
         page.locator("#support-retry").click()
         expect(page.locator("#support-body")).to_contain_text("rate limit")

@@ -6,6 +6,7 @@ import {
   iconButton, isMac, reconcile, reducedMotion, setHidden, setIcon, setText,
 } from "./ui.js";
 import { openMenu, toggleMenu } from "./menu.js";
+import { outputSummary } from "./output-values.js";
 
 export const isActive = task => task.status === "running" || task.status === "running_uninterruptible";
 export const isPending = task => isActive(task) || task.status === "queued";
@@ -402,6 +403,8 @@ class Row {
     const value = item => (item == null || item === "" ? "" : localValue(String(item), language));
     const sourceRate = Number.isFinite(Number(result.source_abr_kbps)) ? `${result.source_abr_kbps} kbps` : "";
     const media = factList([
+      ["outputOptions", task.output_options?.quality || task.output_options?.codec ? outputSummary(task.output_options, t) : ""],
+      ["nameTemplate", task.output_options?.template || ""],
       ["format", value(result.format)],
       ["resolution", value(result.resolution)],
       ["fps", Number.isFinite(Number(result.fps)) ? `${result.fps} fps` : value(result.fps)],

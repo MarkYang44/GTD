@@ -23,6 +23,8 @@ import network_settings  # Apply direct networking to this process and helpers.
 import audio_output
 import download_progress
 import download_options
+from file_naming import render_stem
+from media_profile import attach_selector, normalize_output
 import bilibili_recovery
 from audio_output import (
     AudioOutputProfile,
@@ -564,11 +566,12 @@ def _handle_download_error(
 # ---------------------------------------------------------------------------
 # Bilibili 自适应下载
 # ---------------------------------------------------------------------------
-def _extract_bilibili_info(url: str, options: dict):
+def _extract_bilibili_info(url: str, options: dict, *, output_options=None):
     """使用实例级适配器提取一次已选格式信息，但不下载媒体。"""
     ydl = yt_dlp.YoutubeDL(options)
     register_bilibili_extractor(ydl)
     try:
+        attach_selector(ydl, output_options)
         info = ydl.extract_info(url, download=False)
         return ydl, info
     except Exception:
@@ -751,6 +754,8 @@ def _finalize_download_output(
     media_type: str,
     profile: AudioOutputProfile | None,
     output_version: int,
+    *,
+    custom_stem: str | None = None,
 ) -> tuple[Path, AudioOutputProfile | None, int]:
     """Claim a visible output name and retain the metadata for its real file."""
     _validate_output_version(output_version)
@@ -759,6 +764,11 @@ def _finalize_download_output(
         if profile is None:
             raise ValueError("音频结果缺少输出格式信息")
         profile = _profile_for_output_path(profile, filepath)
+    if custom_stem:
+        filepath, output_version_actual = _claim_final_output_with_version(
+            filepath, custom_stem, output_version,
+        )
+    elif media_type == AUDIO:
         if output_version == 1:
             filepath = _rename_audio_output(filepath, profile)
         else:
@@ -791,6 +801,20 @@ def _finalize_download_output(
     return filepath, profile, output_version_actual
 
 
+def _private_template(options, output_options, output_dir, workspace):
+    # Avoid feeding a template or a long title to yt-dlp when GTD owns final naming.
+    if output_options and output_options.get("template"):
+        base = str(output_dir / f"GTD [.__mvd_{workspace.name}]").replace("%", "%%")
+        options["outtmpl"] = base + ".%(ext)s"
+
+
+def _custom_name(options, info, platform, index, profile=None):
+    if not options or not options.get("template"):
+        return {}
+    stem = render_stem(options["template"], info, platform, index, profile.used if profile else None)
+    return {"custom_stem": stem}
+
+
 def _download_bilibili(
     url: str,
     index: int,
@@ -803,6 +827,7 @@ def _download_bilibili(
     cancel_token: CancellationToken | None = None,
     output_version: int = 1,
     subtitle_options: dict | None = None,
+    output_options: dict | None = None,
 ) -> DownloadResult:
     if cancel_token:
         cancel_token.raise_if_cancelled()
@@ -827,7 +852,9 @@ def _download_bilibili(
         f"🔍 正在获取{media_name}信息: {url}\n"
     )
 
-    metadata_ydl, extracted = _extract_bilibili_info(url, metadata_options)
+    metadata_ydl, extracted = _extract_bilibili_info(
+        url, metadata_options, **({"output_options": output_options} if output_options else {}),
+    )
     try:
         if cancel_token:
             cancel_token.raise_if_cancelled()
@@ -885,6 +912,7 @@ def _download_bilibili(
                 output_version=output_version,
                 attempt_workspace=attempt_workspace,
             )
+            _private_template(options, output_options, output_dir, attempt_workspace)
             options["http_chunk_size"] = attempt_plan.http_chunk_size
             if progress_callback:
                 progress_callback(
@@ -910,6 +938,7 @@ def _download_bilibili(
                     media_type,
                     audio_profile,
                     output_version,
+                    **_custom_name(output_options, final_info, BILIBILI, index, audio_profile),
                 )
             )
             return _build_download_result(
@@ -960,9 +989,11 @@ def download_video(
     raise_errors: bool = False,
     output_dir: str | Path | None = None,
     subtitle_options: dict | None = None,
+    output_options: dict | None = None,
 ) -> Optional[DownloadResult]:
     """自动识别平台并使用 yt-dlp 下载单个视频。"""
     subtitle_options = normalize_subtitle_options(subtitle_options, media_type)
+    output_options = normalize_output(output_options, media_type)
     platform = platform or detect_platform(url)
     if platform is None:
         print(f"\n❌ 无法识别视频平台: {url}")
@@ -995,6 +1026,7 @@ def download_video(
         output_version=output_version,
         raise_errors=raise_errors,
         output_dir=prepared_dir,
+        **({"output_options": output_options} if output_options else {}),
         **({"subtitle_options": subtitle_options} if subtitle_options else {}),
     )
 
@@ -1013,6 +1045,7 @@ def _download_video(
     raise_errors: bool = False,
     output_dir: Path = DOWNLOADS_DIR,
     subtitle_options: dict | None = None,
+    output_options: dict | None = None,
 ) -> Optional[DownloadResult]:
     """Download to an already prepared absolute directory."""
     platform = platform or detect_platform(url)
@@ -1042,6 +1075,7 @@ def _download_video(
                 audio_format,
                 cancel_token,
                 output_version,
+                **({"output_options": output_options} if output_options else {}),
                 **({"subtitle_options": subtitle_options} if subtitle_options else {}),
             )
         except DownloadCancelled as error:
@@ -1083,6 +1117,7 @@ def _download_video(
             )
             if cancel_token:
                 cancel_token.raise_if_cancelled()
+            _private_template(metadata_options, output_options, output_dir, attempt_workspace)
             with yt_dlp.YoutubeDL(metadata_options) as metadata_ydl:
                 info = metadata_ydl.extract_info(url, download=False)
             if cancel_token:
@@ -1106,6 +1141,7 @@ def _download_video(
                 output_version=output_version,
                 attempt_workspace=attempt_workspace,
             )
+            _private_template(options, output_options, output_dir, attempt_workspace)
             with yt_dlp.YoutubeDL(options) as ydl:
                 ydl.process_info(info)
                 filepath = _resolve_output_path(
@@ -1123,6 +1159,7 @@ def _download_video(
                     media_type,
                     audio_profile,
                     output_version,
+                    **_custom_name(output_options, info, platform, index, audio_profile),
                 )
             )
             return _build_download_result(
@@ -1152,7 +1189,9 @@ def _download_video(
         )
         if cancel_token:
             cancel_token.raise_if_cancelled()
+        _private_template(options, output_options, output_dir, attempt_workspace)
         with yt_dlp.YoutubeDL(options) as ydl:
+            attach_selector(ydl, output_options)
             info = ydl.extract_info(url, download=True)
             if not info:
                 print("\n❌ 下载器未返回视频信息。")
@@ -1174,6 +1213,7 @@ def _download_video(
                 media_type,
                 None,
                 output_version,
+                **_custom_name(output_options, info, platform, index),
             )
             return _build_download_result(
                 info,
@@ -1219,6 +1259,7 @@ def download_tasks(
     speed_mode: str = STANDARD,
     output_dir: str | Path | None = None,
     subtitle_options: dict | None = None,
+    output_options: dict | None = None,
 ) -> list[tuple[VideoTask, Optional[DownloadResult]]]:
     """最多并行执行三个任务，Instagram 同时一项，并保持结果顺序。
 
@@ -1254,6 +1295,7 @@ def download_tasks(
         else _prepare_output_dir(output_dir)
     )
 
+    output_options = normalize_output(output_options, media_type)
     total = len(tasks)
     if not tasks:
         return []
@@ -1306,6 +1348,7 @@ def download_tasks(
                     speed_mode=speed_mode,
                     output_dir=output_dir,
                     raise_errors=True,
+                    **({"output_options": output_options} if output_options else {}),
                     **({"subtitle_options": subtitle_options} if subtitle_options else {}),
                 )
                 if result is None:

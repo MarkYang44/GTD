@@ -34,6 +34,7 @@ from output_files import (
 
 from task_models import AttemptState, BatchState, ProgressSnapshot, TaskState, TerminalStatus
 from subtitle_preferences import normalize_subtitle_options
+from media_profile import normalize_output
 
 MAX_PUBLIC_ATTEMPTS = 20
 
@@ -127,8 +128,10 @@ class TaskManager:
         subtitle_options: dict | None = None,
         *,
         guard_active: bool = False,
+        output_options: dict | None = None,
     ) -> dict[str, object]:
         subtitle_options = normalize_subtitle_options(subtitle_options, media_type)
+        output_options = normalize_output(output_options, media_type)
         if not isinstance(entries, list) or not entries:
             raise ValueError("下载批次不能为空")
         if len(entries) > 100:
@@ -145,7 +148,7 @@ class TaskManager:
 
         with self._lock:
             if guard_active:
-                active = self._matches_locked(media_type, audio_format, subtitle_options, active_only=True)
+                active = self._matches_locked(media_type, audio_format, subtitle_options, output_options, active_only=True)
                 if any(media_key(seed.platform, seed.url, seed.carousel_index) in active for seed in entries):
                     raise ActiveDownload("已有相同任务正在处理，请重新预览")
             batch_id = uuid.uuid4().hex
@@ -157,6 +160,17 @@ class TaskManager:
                     audio_format,
                     resolved_download_dir,
                 )
+                # Explicit templates can distinguish otherwise identical titles.
+                # Final naming still uses an atomic claim if different seeds collide.
+                if output_options.get("template"):
+                    version_key += "\x1f" + output_options["template"]
+                    if "{id}" in output_options["template"]:
+                        version_key += "\x1f" + str(media_key(entry.platform, entry.url, entry.carousel_index))
+                    if "{index}" in output_options["template"]:
+                        version_key += f"\x1f{entry.position or index}"
+                    for key in ("quality", "codec"):
+                        if "{" + key + "}" in output_options["template"]:
+                            version_key += "\x1f" + output_options.get(key, "")
                 output_version = self._reserve_version_locked(version_key)
                 tasks.append(
                     self._new_task(
@@ -170,6 +184,7 @@ class TaskManager:
                         output_version=output_version,
                         version_key=version_key,
                         subtitle_options=subtitle_options,
+                        output_options=output_options,
                     )
                 )
             batch: BatchState = {
@@ -198,11 +213,11 @@ class TaskManager:
             self._prune_locked()
             return self._public_batch(batch)
 
-    def _matches_locked(self, media_type, audio_format, subtitles, *, active_only=False):
+    def _matches_locked(self, media_type, audio_format, subtitles, output_options=None, *, active_only=False):
         matches = {}
         for batch in self._batches.values():
             for task in batch["tasks"]:
-                if task["platform"] == "local" or not same_output(task, media_type, audio_format, subtitles):
+                if task["platform"] == "local" or not same_output(task, media_type, audio_format, subtitles, output_options):
                     continue
                 if task["status"] not in self.TERMINAL_STATES:
                     path = None
@@ -214,9 +229,9 @@ class TaskManager:
                 matches.setdefault(key, []).append(path)
         return matches
 
-    def download_matches(self, media_type, audio_format, subtitles):
+    def download_matches(self, media_type, audio_format, subtitles, output_options=None):
         with self._lock:
-            return self._matches_locked(media_type, audio_format, subtitles)
+            return self._matches_locked(media_type, audio_format, subtitles, output_options)
 
     def list_batches(self) -> list[dict[str, object]]:
         """Newest-first summaries without task payloads."""
@@ -368,6 +383,7 @@ class TaskManager:
                 output_version=version,
                 version_key=reservation_key,
                 subtitle_options=source.get("subtitle_options"),
+                output_options=source.get("output_options"),
             )
             batch["tasks"].append(task)
             log_download_event(
@@ -415,6 +431,7 @@ class TaskManager:
         output_version: int = 1,
         version_key: str | None = None,
         subtitle_options: dict | None = None,
+        output_options: dict | None = None,
     ) -> TaskState:
         return {
             "id": uuid.uuid4().hex,
@@ -422,7 +439,7 @@ class TaskManager:
             "platform": seed.platform,
             "url": seed.url,
             "title": seed.title,
-            "position": seed.position,
+            "position": seed.position or (index if (output_options or {}).get("template") else None),
             "carousel_index": seed.carousel_index,
             "media_type": media_type,
             "audio_format": audio_format,
@@ -430,6 +447,7 @@ class TaskManager:
             "download_dir": download_dir,
             "_prepared_output_dir": prepared_output_dir,
             "subtitle_options": deepcopy(subtitle_options or {}),
+            "output_options": deepcopy(output_options or {}),
             "speed_mode_used": None,
             "turbo_fallback": False,
             "output_version": output_version,
@@ -513,6 +531,11 @@ class TaskManager:
                 "output_version": task["output_version"],
             }
             url = str(task["url"])
+            output_args = {}
+            if task.get("output_options"):
+                index = task.get("position") or task["index"]
+                output_args = dict(output_options=deepcopy(task["output_options"]), index=index,
+                                   total=max(index, len(self._require_batch(batch_id)["tasks"])))
             log_download_event(
                 self._logger,
                 "attempt_started",
@@ -561,6 +584,7 @@ class TaskManager:
                 ),
                 raise_errors=True,
                 **({"subtitle_options": deepcopy(task["subtitle_options"])} if task.get("subtitle_options") else {}),
+                **output_args,
             )
             if result is None:
                 raise DownloadFailure(

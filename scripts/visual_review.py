@@ -22,6 +22,9 @@ APP_VERSION = json.loads((ROOT / "desktop/src-tauri/tauri.conf.json").read_text(
 
 def serve(route, client):
     url = urlsplit(route.request.url)
+    if url.hostname == "web.test" and url.path == "/api/output-plan" and route.request.method == "POST":
+        with client.post(url.path, json=route.request.post_data_json) as response:
+            return route.fulfill(status=response.status_code, json=response.json)
     if route.request.method != "GET":
         return route.abort()
     if url.hostname == "gtd.test":
@@ -44,6 +47,31 @@ def desktop_scene(page, scene):
     if scene == "empty":
         page.locator(".hero-empty").wait_for()
         return
+    if scene in ("formats", "preset", "naming"):
+        page.fill("#composer-links", "https://youtube.test/watch?list=demo")
+        page.click("#composer-output")
+        page.select_option("#output-quality", "1080p")
+        page.select_option("#output-codec", "h264")
+        page.fill("#output-template", "{index} {uploader} – {title} [{quality}]")
+        page.click("#output-inspect")
+        page.wait_for_selector("#output-estimate")
+        if scene == "formats":
+            page.click("#output-variants summary")
+            page.locator("#output-rows .output-variant").first.wait_for()
+        elif scene == "preset":
+            page.click("#preset-new")
+            page.fill("#preset-name", "旅行影像归档 · 长途骑行与城市漫游 · 保留字幕及拍摄日期 · 1080p")
+            page.click("#preset-save")
+            page.wait_for_selector("#preset-status")
+        else:
+            page.select_option("#output-format", "mp3")
+            page.click("#output-more summary")
+            page.click("#output-choose")
+            page.wait_for_selector("#output-default")
+            page.fill("#output-template", "{title}/invalid")
+            page.wait_for_selector("#output-error")
+        page.locator(".output-body").evaluate("el => el.scrollTop = " + ("el.scrollHeight" if scene == "naming" else "0"))
+        return
     if scene == "mixed":
         page.evaluate("value => {window.previewResult = value}", MIXED_PREVIEW)
         page.locator("#composer-links").fill("\n".join(f"https://youtu.be/link{i}" for i in range(6)))
@@ -56,7 +84,7 @@ def desktop_scene(page, scene):
             page.locator("#settings-about").evaluate("el => el.scrollIntoView({block:'center'})")
             return
         if scene == "offline":
-            page.evaluate("""window.releases = {app:{current:'0.2.7',status:'limited'},
+            page.evaluate("""window.releases = {app:{current:'0.3.0',status:'limited'},
                 engine:{current:'2026.12.12',status:'offline'}}""")
         page.locator("#check-updates").click()
         page.locator("#support-body .callout").first.wait_for()
@@ -130,6 +158,17 @@ def render(browser, client, output, size, theme, lang, scene, path):
             page.add_init_script(f"localStorage.gtd_language_v1='{lang}'; localStorage.gtd_theme_v1='{theme}'")
             page.goto("https://web.test" + path)
             page.locator("main").first.wait_for()
+            if scene in ("webvideo", "webaudio"):
+                kind = "video" if scene == "webvideo" else "audio"
+                page.click("#" + kind + "OpenOutput")
+                if kind == "video":
+                    page.select_option("#videoQuality", "1080p")
+                    page.select_option("#videoCodec", "h264")
+                page.fill("#" + kind + "Template", "{index} {uploader} – {title}")
+                page.fill("#" + kind + "PresetName", "Studio")
+                page.click("#" + kind + "PresetSave")
+                page.wait_for_selector("#" + kind + "PresetStatus")
+                page.locator("#" + kind + "OutputFields").evaluate("el => el.scrollTop = 0")
             if scene == "webmixed":
                 page.route("**/api/preview", lambda route: route.fulfill(json=MIXED_PREVIEW))
                 page.locator("#videoUrls").fill("\n".join(f"https://youtu.be/link{i}" for i in range(6)))
@@ -137,7 +176,8 @@ def render(browser, client, output, size, theme, lang, scene, path):
                 page.locator("#collectionPreviewList").wait_for()
                 page.locator("#collectionPreview").evaluate("el => el.scrollIntoView({block:'start',behavior:'instant'})")
         else:
-            bridge = BRIDGE if scene in ("empty", "file", "collection", "cookies", "recheck", "mixed", "about", "updates", "offline") else RICH_BRIDGE
+            bridge = BRIDGE if scene in ("empty", "file", "collection", "cookies", "recheck", "mixed", "about", "updates",
+                                         "offline", "formats", "preset", "naming") else RICH_BRIDGE
             if scene in ("updates", "offline", "diagnostics"):
                 bridge += SUPPORT_BRIDGE
             if scene == "replacement":
@@ -147,6 +187,8 @@ def render(browser, client, output, size, theme, lang, scene, path):
             bridge = bridge.replace("theme: 'dark', language: 'en'", f"theme: '{theme}', language: '{lang}'")
             bridge = bridge.replace("'9.8.7'", f"'{APP_VERSION}'")
             bridge = bridge.replace("Running clip", "Studio • 旅途记录 — 4K / Episode 01")
+            if scene in ("formats", "preset", "naming"):
+                bridge = bridge.replace('<img src="evil"> First item', 'Kyoto Walk')
             bridge = bridge.replace("Locked clip", "Winter field recording · " + "long-title-" * 9)
             bridge = bridge.replace("/media/Music", "/Volumes/Archive/Field recordings/旅行素材/Recordings")
             page.add_init_script(bridge)
@@ -163,7 +205,9 @@ def render(browser, client, output, size, theme, lang, scene, path):
     except Exception as exc:
         problems.append(str(exc)[:320])
     finally:
-        page.screenshot(path=output / (name + ".png"), full_page=bool(path), animations="disabled")
+        # A modal and its backdrop are viewport-sized. Capture the whole document on the regular web pages.
+        modal = page.locator("dialog[open]").count() > 0
+        page.screenshot(path=output / (name + ".png"), full_page=bool(path) and not modal, animations="disabled")
         page.close()
     if problems:
         print(name, *problems[:5], sep=" | ", flush=True)
@@ -199,8 +243,8 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     scenes = dict.fromkeys(["cookies", "recheck", "replacement", "bulk", "empty", "downloads", "folders",
                             "details", "selection", "file", "batches", "settings", "collection", "mixed",
-                            "diagnostics", "updates", "offline", "about"])
-    scenes.update(web="/", extract="/extract-audio", webmixed="/")
+                            "diagnostics", "updates", "offline", "about", "formats", "preset", "naming"])
+    scenes.update(web="/", extract="/extract-audio", webmixed="/", webvideo="/", webaudio="/")
     for i, path in enumerate(args.web_path):
         if not path.startswith("/") or path.startswith("//"):
             parser.error("Expected a local route")

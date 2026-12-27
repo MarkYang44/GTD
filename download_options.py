@@ -4,7 +4,7 @@ The compatibility adapter supplies its current helper functions explicitly so
 callers can continue patching downloader-level hooks and discovery helpers.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -29,6 +29,7 @@ class DownloadPreferences:
     media_type: str = VIDEO
     audio_format: str = MP3
     speed_mode: str = STANDARD
+    output_options: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

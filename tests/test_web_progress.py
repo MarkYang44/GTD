@@ -98,7 +98,7 @@ class WebConfigurationTests(unittest.TestCase):
         )
         self.assertEqual(
             script_urls,
-            ["/static/js/motion.js", "/static/js/task_api.js", "/static/js/index.js"],
+            ["/static/js/motion.js", "/static/js/task_api.js", "/static/js/output.js", "/static/js/index.js"],
         )
 
         for stylesheet_url in stylesheet_urls:
@@ -491,7 +491,7 @@ class WebProgressStateTests(unittest.TestCase):
         html = frontend_surface_source()
 
         self.assertIn(
-            'const speedMode = control.turboToggle.checked ? "turbo" : "standard";',
+            'speedMode: control.turboToggle.checked ? "turbo" : "standard",',
             html,
         )
         self.assertIn(

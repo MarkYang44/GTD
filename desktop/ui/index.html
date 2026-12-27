@@ -120,6 +120,7 @@
                   <label><input type="radio" name="composer-media" value="video" checked><span><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg><span data-copy="video">Video</span></span></label>
                   <label><input type="radio" name="composer-media" value="audio"><span><svg class="icon" aria-hidden="true"><use href="#i-audio"/></svg><span data-copy="audio">Audio</span></span></label>
                 </fieldset>
+                <button type="button" class="property" id="composer-output" aria-haspopup="dialog" aria-controls="output-dialog"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="property-value"></span></button>
                 <button type="button" class="property" id="composer-format" aria-haspopup="menu" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-audio"/></svg><span class="property-value"></span><svg class="icon property-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
                 <button type="button" class="property" id="composer-tracks" aria-haspopup="menu" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-captions"/></svg><span class="property-value"></span><svg class="icon property-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
                 <button type="button" class="property toggle" id="composer-turbo" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-bolt"/></svg><span class="property-value" data-copy="turboChip">Turbo</span></button>
@@ -259,6 +260,76 @@
   </div>
 
   <dialog id="cookie-check" aria-labelledby="cookie-check-title"></dialog>
+  <dialog id="output-dialog" aria-labelledby="output-title">
+    <div class="dialog-top">
+      <h2 id="output-title" data-copy="outputOptions" tabindex="-1">Download options</h2>
+      <button type="button" class="icon-button" id="output-close" data-label="close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="output-body">
+      <section class="output-group" aria-labelledby="output-preset-label">
+        <label for="output-preset" id="output-preset-label" data-copy="presets">Presets</label>
+        <div class="output-row">
+          <select id="output-preset"></select>
+          <button class="button secondary compact" type="button" id="preset-new" data-copy="savePreset">Save as…</button>
+          <button class="button secondary compact" type="button" id="preset-edit" data-copy="editPreset" hidden>Edit…</button>
+        </div>
+        <div class="output-row preset-editor" id="preset-editor" hidden>
+          <input type="text" id="preset-name" maxlength="40" autocomplete="off" data-label="presetName" data-placeholder="presetName">
+          <button class="button ghost compact" type="button" id="preset-delete" data-copy="remove"></button>
+          <button class="button secondary compact" type="button" id="preset-cancel" data-copy="cancel"></button>
+          <button class="button secondary compact" type="button" id="preset-save" data-copy="savePresetName"></button>
+        </div>
+        <p id="preset-status" role="status" class="dialog-meta" hidden></p>
+      </section>
+      <section class="output-group" data-label="format">
+        <div class="output-fields">
+          <label><span data-copy="format">Format</span><select id="output-format"></select></label>
+          <label id="quality-field"><span data-copy="qualityLimit">Quality limit</span><select id="output-quality"></select></label>
+          <label id="codec-field"><span data-copy="codecPreference">Preferred codec</span><select id="output-codec"></select></label>
+        </div>
+        <p class="dialog-meta" id="output-hint"></p>
+        <div class="output-row" id="output-inspection">
+          <button class="button secondary compact" type="button" id="output-inspect" data-copy="inspectFormats">Inspect link</button>
+          <select id="output-source" data-label="previewSource" hidden></select>
+          <p class="dialog-meta" id="output-inspect-status" role="status"></p>
+        </div>
+        <div id="output-estimate" aria-live="polite" hidden></div>
+        <details id="output-variants" hidden>
+          <summary data-copy="availableFormats">Available formats</summary>
+          <p class="dialog-meta" data-copy="streamSizes"></p>
+          <div id="output-rows"></div>
+        </details>
+      </section>
+      <section class="output-group" aria-labelledby="template-label">
+        <label id="template-label" for="output-template" data-copy="nameTemplate">Filename template</label>
+        <input type="text" id="output-template" maxlength="120" autocomplete="off" spellcheck="false" data-placeholder="defaultNaming" aria-describedby="template-hint template-example">
+        <div id="output-tokens" role="group" data-label="insertField"></div>
+        <p class="dialog-meta" id="template-hint" data-copy="templateHint"></p>
+        <p id="template-example" aria-live="polite"></p>
+      </section>
+      <details class="output-group" id="output-more">
+        <summary id="output-more-label"></summary>
+        <div id="output-tracks" class="output-row">
+          <label class="check"><input type="checkbox" id="output-subtitles"><span data-copy="subtitles"></span></label>
+          <label class="check"><input type="checkbox" id="output-automatic"><span data-copy="automatic"></span></label>
+          <label class="check"><input type="checkbox" id="output-danmaku"><span data-copy="danmaku"></span></label>
+        </div>
+        <label class="check"><input type="checkbox" id="output-turbo"><span data-copy="outputTurbo"></span></label>
+        <div class="output-row">
+          <span class="path" id="output-folder"></span>
+          <button type="button" class="button secondary compact" id="output-choose" data-copy="chooseFolderEllipsis"></button>
+          <button type="button" class="button ghost compact" id="output-default" data-copy="useDefaultFolder"></button>
+        </div>
+      </details>
+    </div>
+    <div class="dialog-actions">
+      <p id="output-error" role="alert" hidden></p>
+      <button type="button" class="button ghost" id="output-reset" data-copy="resetOutput">Reset</button>
+      <button type="button" class="button secondary" id="output-cancel" data-copy="cancel">Cancel</button>
+      <button type="button" class="button primary" id="output-apply" data-copy="applyOutput">Apply</button>
+    </div>
+  </dialog>
+
   <dialog id="support" aria-labelledby="support-title" aria-describedby="support-intro">
     <div class="dialog-top">
       <div class="dialog-heading">

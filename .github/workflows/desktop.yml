@@ -103,6 +103,9 @@ jobs:
           python -m unittest discover -s tests -p 'test_desktop_backend.py'
           python -m unittest discover -s tests -p 'test_batch_safety.py'
           python -m unittest discover -s tests -p 'test_desktop_support.py'
+          python -m unittest discover -s tests -p 'test_media_profile.py'
+          python -m unittest discover -s tests -p 'test_media_cover.py' -k webp_source
+          python -m unittest discover -s tests -p 'test_output_workflow.py'
           python -m unittest discover -s tests -p 'test_desktop_transfer.py'
           python -m unittest discover -s tests -p 'test_local_audio.py'
           python -m unittest discover -s tests -p 'test_source_flac.py'

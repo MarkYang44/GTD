@@ -6,7 +6,8 @@ import shutil
 import threading
 import time
 import uuid
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, field, fields, replace
+from hashlib import sha256
 from functools import partial
 from itertools import islice
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -16,6 +17,7 @@ import network_settings  # Apply direct networking to this process and helpers.
 
 from download_errors import DownloadErrorInfo, DownloadFailure, classify_download_error
 from download_matches import media_key
+from output_planning import summarize_source
 import media_sources
 from media_sources import (
     BILIBILI,
@@ -50,6 +52,7 @@ class CollectionEntry:
     input_index: int = 1
     error_code: str | None = None
     carousel_index: int | None = None
+    source: dict | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -62,6 +65,7 @@ class CollectionPreview:
     requires_selection: bool = False
     truncated: bool = False
     title_is_generated: bool = False
+    input_key: bytes = field(default=b"", repr=False, compare=False)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -72,7 +76,8 @@ class CollectionPreview:
             "is_single": self.is_single,
             "requires_selection": self.requires_selection,
             "truncated": self.truncated,
-            "entries": [asdict(entry) for entry in self.entries],
+            "entries": [{f.name: getattr(entry, f.name) for f in fields(entry) if f.name != "source"}
+                        for entry in self.entries],
         }
 
 
@@ -251,6 +256,7 @@ def _expand_info(info, platform, normalized):
                 unavailable_reason=unavailable_reason,
                 title_is_generated=not bool(entry.get("title")),
                 carousel_index=position if is_expanded and platform == INSTAGRAM else None,
+                source=summarize_source(entry, platform) if selectable else None,
             )
         )
 
@@ -318,6 +324,11 @@ def input_previews(inputs, resolve):
             yield position, item, None
 
 
+def preview_input_key(inputs):
+    """Bind explicit preview reuse to the original ordered inputs without retaining pasted text."""
+    return sha256(repr(tuple(inputs)).encode("utf-8")).digest()
+
+
 def resolve_inputs(
     inputs: list[str],
     ydl_factory=yt_dlp.YoutubeDL,
@@ -369,6 +380,7 @@ def resolve_inputs(
         id=uuid.uuid4().hex,
         title=(previews[0].title if is_single else f"下载预览（{len(merged_entries)} 项）"),
         title_is_generated=(previews[0].title_is_generated if is_single else True),
+        input_key=preview_input_key(inputs),
         platform=platform,
         entries=tuple(merged_entries),
         is_single=is_single,

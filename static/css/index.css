@@ -305,6 +305,88 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .field-label { display: block; margin-bottom: var(--space-8); color: var(--foreground); font-size: var(--type-label); font-weight: var(--weight-medium); }
 .field-hint { color: var(--muted); font-size: var(--type-caption); line-height: 1.55; overflow-wrap: anywhere; }
 .card-options { display: grid; gap: var(--space-10); align-content: start; }
+.output-controls { min-width: 0; font-size: var(--type-label); }
+.output-open {
+  display: flex;
+  align-items: center;
+  text-align: start;
+  width: 100%;
+  min-height: var(--touch-target);
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: var(--weight-label);
+  cursor: pointer;
+  padding: var(--space-8) var(--space-12);
+  gap: var(--space-8);
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+.output-open:hover { border-color: var(--border-strong); }
+.output-open svg { margin-left: auto; width: var(--icon-size); flex: none; stroke: currentColor; stroke-width: 2; fill: none; }
+.output-controls dialog {
+  width: min(var(--dialog-width), calc(100% - var(--space-32)));
+  max-width: none;
+  max-height: calc(100% - var(--space-32));
+  padding: 0;
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-card);
+  background: var(--surface);
+  color: var(--foreground);
+}
+.output-controls dialog[open] { display: flex; flex-direction: column; }
+.output-controls dialog::backdrop { background: rgb(2 10 8 / .58); }
+.output-controls h2 { padding: var(--space-16) var(--space-20); font-size: var(--type-section); border-bottom: 1px solid var(--border); }
+.output-actions { display: flex; flex-wrap: wrap; gap: var(--space-8); padding: var(--space-12) var(--space-16); justify-content: end; }
+.output-actions .btn:first-child { margin-right: auto; }
+.output-badge { color: var(--muted); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.output-options { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: var(--space-16) var(--space-20); border: 0; border-bottom: 1px solid var(--border); }
+.output-options > * + * { margin-top: var(--space-10); }
+.output-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-12); }
+.output-label { display: block; min-width: 0; color: var(--muted-strong); font-weight: var(--weight-medium); }
+/* Keep long option labels inside WebKit’s native picker. */
+.output-label select { contain: layout; height: var(--touch-target); }
+.output-label :is(input, select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--touch-target);
+  margin-top: var(--space-6);
+  padding: var(--space-8) var(--space-10);
+  color: var(--foreground);
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.output-label input:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.output-options .output-example { font-family: var(--mono); }
+.output-options [data-error="true"] { color: var(--danger); }
+.output-keys, .output-save { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-8); }
+.output-keys button {
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-option);
+  color: var(--accent-ink);
+  min-height: var(--control-height);
+  padding-inline: var(--space-10);
+  font-size: var(--type-label);
+  cursor: pointer;
+}
+.output-keys button:hover { border-color: var(--border-strong); }
+.output-save { padding-top: var(--space-12); border-top: 1px solid var(--border); }
+.output-save label { flex: 1 1 var(--button-width); }
+.output-save .btn { padding-inline: var(--space-12); }
+@media (pointer: coarse) {
+  .output-keys button { min-height: var(--touch-target); }
+}
+/* bp:phone */ @media (max-width: 420px) {
+  .output-controls h2, .output-options, .output-actions { padding-inline: var(--space-12); }
+  .output-actions .btn { padding-inline: var(--space-10); font-size: var(--type-label); }
+}
 
 /* Link boxes */
 .url-field { position: relative; }
@@ -621,7 +703,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .collection-thumb-placeholder { display: grid; place-items: center; color: var(--accent-ink); font-size: var(--type-caption); }
 .collection-entry-copy { display: grid; gap: var(--space-2); min-width: 0; }
 .collection-entry-title { color: var(--foreground); font-size: var(--type-body); overflow-wrap: anywhere; }
-.collection-entry-meta { color: var(--muted); font-size: var(--type-caption); }
+.collection-entry-meta { color: var(--muted); font-size: var(--type-caption); overflow-wrap: anywhere; }
 .collection-load-more { width: 100%; margin-top: var(--space-10); }
 .collection-actions { display: flex; flex-wrap: wrap; gap: var(--space-10); margin-top: var(--space-16); }
 .collection-preview .card-notice { margin-top: var(--space-12); }

@@ -214,10 +214,14 @@ export const checkUpdates = () => api("/api/desktop/updates", {});
 export const runDiagnostics = task => api("/api/desktop/diagnostics",
   task ? { batch_id: task.batch_id, task_id: task.id } : {});
 
-export function previewLinks(inputs, { media_type, audio_format, subtitle_options }) {
+export const planOutput = options => api("/api/output-plan", options);
+
+export function previewLinks(inputs, { media_type, audio_format, subtitle_options, output_options }, reuse) {
   const body = { inputs };
   if (media_type === "audio") Object.assign(body, { media_type, audio_format });
   if (subtitle_options && Object.values(subtitle_options).some(Boolean)) body.subtitle_options = subtitle_options;
+  if (output_options) body.output_options = output_options;
+  if (reuse) body.reuse_preview_id = reuse;
   return api("/api/preview", body);
 }
 

@@ -25,6 +25,7 @@ from werkzeug.serving import ThreadedWSGIServer
 
 from app import create_app
 from download_errors import DownloadFailure, public_error
+from download_requests import normalize_presets
 from desktop_cookie_check import check_session
 from desktop_support import check_updates, diagnostics
 from media_sources import PLATFORM_NAMES, detect_collection_platform, detect_platform
@@ -33,7 +34,7 @@ from task_control import TaskSeed
 from web_runtime import get_runtime
 
 DOWNLOAD_ROUTES = {
-    "api_capabilities", "api_preview", "api_download", "api_batches",
+    "api_capabilities", "api_preview", "api_output_plan", "api_download", "api_batches",
     "api_batch_status", "api_cancel_task", "api_retry_task", "api_redownload_task",
     "api_retry_failed",
 }
@@ -91,18 +92,24 @@ class DesktopSettings:
         self.cookies.mkdir(mode=0o700, exist_ok=True)
         self.default_dir = default_download_dir
         self.lock = RLock()
-        self.values = {"theme": "system", "language": "en", "download_dir": ""}
+        self.values = {"theme": "system", "language": "en", "download_dir": "", "presets": []}
         if self.file.is_file():
             try:
-                self.values.update(self._validate(json.loads(self.file.read_text(encoding="utf-8"))))
+                saved = json.loads(self.file.read_text(encoding="utf-8"))
+                # A malformed preset list must not reset the language or default folder.
+                presets = saved.pop("presets", []) if isinstance(saved, dict) else []
+                self.values.update(self._validate(saved))
+                self.values["presets"] = normalize_presets(presets)
             except (OSError, ValueError):
                 # Restore defaults if the configuration is edited or damaged.
                 pass
 
     @staticmethod
     def _validate(changes):
-        if not isinstance(changes, dict) or changes.keys() - {"theme", "language", "download_dir"}:
+        if not isinstance(changes, dict) or changes.keys() - {"theme", "language", "download_dir", "presets"}:
             raise ValueError("设置无效 / Invalid settings.")
+        if "presets" in changes:
+            changes = {**changes, "presets": normalize_presets(changes["presets"])}
         if "theme" in changes and changes["theme"] not in ("system", "light", "dark"):
             raise ValueError("主题无效 / Invalid theme.")
         if "language" in changes and changes["language"] not in ("zh", "en"):

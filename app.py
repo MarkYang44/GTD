@@ -21,6 +21,7 @@ mimetypes.add_type("text/javascript", ".js")
 from collection_resolver import (
     CollectionResolveError,
     PreviewStore,
+    preview_input_key,
     resolve_inputs,
 )
 from download_errors import public_error
@@ -45,6 +46,7 @@ from lmu_guide_data import CARS, CIRCUITS, GUIDE_UPDATED
 from lmu_content import template_context as lmu_content_context
 from audio_extract_routes import extraction_blueprint, with_download_links
 from download_matches import ActiveDownload, mark_matches
+from output_planning import output_plan, decorate_preview
 from download_requests import DownloadRequestError, download_settings, parse_download_request
 from web_runtime import configure_runtime, get_runtime
 
@@ -240,15 +242,37 @@ def api_preview():
         return _invalid_request("inputs 必须是非空字符串列表")
     try:
         preferences, subtitles, _ = download_settings(body)
-        preview = resolve_inputs(inputs)
+        reuse = body.get("reuse_preview_id")
+        preview = preview_store.get(reuse) if isinstance(reuse, str) else None
+        if not preview or preview.input_key != preview_input_key(inputs):
+            preview = resolve_inputs(inputs)
+            preview_store.put(preview)
     except CollectionResolveError as error:
         payload = public_error(error)
         return jsonify({**payload, "error": payload["message"]}), 400
     except ValueError as error:
         return _invalid_request(str(error))
-    preview_store.put(preview)
-    history = task_manager.download_matches(preferences.media_type, preferences.audio_format, subtitles)
-    return jsonify(mark_matches(preview.to_dict(), history, len(inputs)))
+    history = task_manager.download_matches(preferences.media_type, preferences.audio_format, subtitles,
+                                            preferences.output_options)
+    return jsonify(mark_matches(decorate_preview(preview, preferences, subtitles), history, len(inputs)))
+
+
+def api_output_plan():
+    """Re-plan one item or a sample. Does not contact a platform or touch the filesystem."""
+    body = request.get_json(silent=True)
+    try:
+        preferences, subtitles, _ = download_settings(body)
+    except ValueError as error:
+        return _invalid_request(str(error))
+    entry = None
+    if "preview_id" in body or "entry_id" in body:
+        preview_id = body.get("preview_id")
+        preview = preview_store.get(preview_id) if isinstance(preview_id, str) else None
+        if preview:
+            entry = next((e for e in preview.entries if e.id == body.get("entry_id") and e.selectable), None)
+        if not entry:
+            return _api_error("PREVIEW_EXPIRED", "预览已过期", "请重新读取链接画质", 404, True)
+    return jsonify(output_plan(entry, preferences, subtitles))
 
 
 def api_download():
@@ -270,6 +294,7 @@ def api_download():
             submission.seeds, preferences.media_type, preferences.audio_format,
             preferences.speed_mode, submission.output_dir,
             **({"guard_active": True} if "preview_id" in body else {}),
+            **({"output_options": preferences.output_options} if preferences.output_options else {}),
             **({"subtitle_options": submission.subtitle_options} if submission.subtitle_options else {}),
         )
     except ActiveDownload as error:
@@ -375,6 +400,7 @@ def create_app(config=None, *, manager=None, uploads=None):
         ("/api/capabilities", api_capabilities, ["GET"]),
         ("/api/select-directory", api_select_directory, ["POST"]),
         ("/api/preview", api_preview, ["POST"]),
+        ("/api/output-plan", api_output_plan, ["POST"]),
         ("/api/download", api_download, ["POST"]),
         ("/api/batches", api_batches, ["GET"]),
         ("/api/batch/<batch_id>", api_batch_status, ["GET"]),

@@ -36,6 +36,15 @@ The default output folder is `Downloads/GTD`. Set a different folder, choose a t
 
 Before previewing links, retrying, or downloading again, Desktop checks each platform once per request. It checks local expiration first, then sends relevant sign-in cookies only to the corresponding platform over HTTPS to verify the session. If verification fails or is inconclusive, you can continue for public content or cancel. Both Settings and the pre-download prompt verify new files before saving. If the platform is unavailable or rate-limits verification, GTD keeps the previous file. Choosing to continue without a file silences missing-file prompts for new links on that platform until restart. A valid session does not guarantee access to a specific video.
 
+### Quality, download presets and filename templates
+
+Paste a link and press Enter to keep the usual best-quality download. For more control, click **Best quality** (or **Presets** in audio mode) in the desktop composer. **Inspect links** reads available streams without adding a task. Select a source in a batch and expand **Available formats** to pick a common resolution and codec. **Apply** returns to the composer.
+
+- Choose a short-edge limit from 144p to 4320p, including 720p, 1080p and 4K. Portrait and landscape videos use the same limit. GTD prefers the selected source codec (H.264, HEVC, VP9 or AV1) within that limit. It can use another available codec but never upscales or transcodes to meet a preference. A known lack of matching resolutions is flagged before download.
+- Size estimates cover video and audio streams. Covers, subtitles, container overhead and platform changes can affect the saved file. Some playlist items have no format information until download.
+- Use **Save as…** to save up to 24 named presets with format, tracks, turbo, folder and naming options. A preset can follow the default folder or use a custom one without changing Settings. Choose a preset and click **Edit…** to update, rename or remove it. The Web app stores its own presets in the current browser.
+- Leave the template empty for the original names. Try `{index} {uploader} - {title} [{quality}]`. Supported fields are `{title}`, `{uploader}`, `{id}`, `{platform}`, `{date}`, `{index}`, `{quality}` and `{codec}`. Use a filename only, up to 120 characters. GTD adds the extension, cleans invalid characters and preserves existing files with numbered suffixes. Preview values may change when full metadata becomes available.
+
 ### Batch previews and troubleshooting
 
 - Paste up to 20 lines on Desktop or Web. Failed inputs show their original number and reason. After submission, unresolved links stay in the box for retry. Previews display up to 1,000 items and accept up to 100 selections per batch.
@@ -153,6 +162,10 @@ Or supply arguments directly. Replace the placeholder URLs below with your targe
 ```bash
 # Download video; append more URLs to submit a mixed batch
 python main.py "https://www.youtube.com/watch?v=VIDEO_ID"
+
+# Inspect available streams without downloading, then choose a limit, codec and name
+python main.py --list-formats "https://www.youtube.com/watch?v=VIDEO_ID"
+python main.py --quality 1080p --codec h264 --name-template "{index} {title} [{quality}]" "https://www.youtube.com/watch?v=VIDEO_ID"
 
 # Audio formats: mp3 / flac / source / wav
 python main.py --audio --audio-format mp3 "https://www.youtube.com/watch?v=VIDEO_ID"

@@ -50,6 +50,7 @@ from downloader import (
     make_task,
 )
 from folder_picker import FolderPickerUnavailable, choose_folder
+from media_profile import CODECS, normalize_output
 
 MEDIA_TYPE_NAMES = {
     VIDEO: "视频",
@@ -573,6 +574,56 @@ def split_subtitle_flags(args):
     return remaining, options if any(options.values()) else {}
 
 
+def split_output_flags(args):
+    """Extract optional output choices, keeping case and whitespace inside templates."""
+    keys = {"--quality": "quality", "--codec": "codec", "--name-template": "template"}
+    options = {}
+    remaining = []
+    preview = False
+    iterator = iter(args)
+    for arg in iterator:
+        if arg == "--list-formats":
+            preview = True
+        elif arg in keys:
+            value = next(iterator, "")
+            if not value.strip() or value.startswith("--") or keys[arg] in options:
+                raise ValueError(f"{arg} 需要且只能提供一个值")
+            if arg != "--name-template":
+                value = value.strip().lower()
+            if arg == "--quality":
+                value = "2160p" if value == "4k" else value + "p" if value.isdigit() else value
+            options[keys[arg]] = value
+        else:
+            remaining.append(arg)
+    return remaining, options, preview
+
+
+def list_formats(inputs):
+    """Inspect allowlisted metadata only. No destination directory or media is created."""
+    if not inputs:
+        raise ValueError("至少需要提供一个链接")
+    failed = False
+    for index, preview, error in input_previews(inputs, resolve_collection):
+        if error:
+            print(f"❌ 输入 {index}：{format_cli_error(error)}")
+            failed = True
+            continue
+        for entry in preview.entries:
+            print(f"[{index}] {entry.title}")
+            rows = (entry.source or {}).get("variants", [])
+            if not entry.selectable:
+                print("  条目不可用")
+                failed = True
+            elif not rows:
+                print("  暂无格式信息，将在下载时选择")
+            for row in rows:
+                codec = CODECS.get(row["codec"], "其他")
+                size = f"≈{row['bytes'] / 1048576:.1f} MiB" if row["bytes"] else "大小未知"
+                fps = f"  {row['fps']} fps" if row["fps"] else ""
+                print(f"  {row['quality']}  {row['resolution']}  {codec}{fps}  {size}")
+    return int(failed)
+
+
 def main() -> int:
     """解析输入，确认任务并执行批量下载。"""
     if not check_ffmpeg():
@@ -583,11 +634,13 @@ def main() -> int:
         print("   Ubuntu: sudo apt install ffmpeg\n")
 
     subtitle_options = {}
+    output_options = {}
     command_line_mode = len(sys.argv) > 1
     failed_inputs = []
     if command_line_mode:
         try:
-            filtered_args, subtitle_options = split_subtitle_flags(sys.argv[1:])
+            filtered_args, output_options, preview = split_output_flags(sys.argv[1:])
+            filtered_args, subtitle_options = split_subtitle_flags(filtered_args)
             (
                 media_type,
                 audio_format,
@@ -598,6 +651,9 @@ def main() -> int:
             ) = parse_command_line(filtered_args)
             from subtitle_preferences import normalize_subtitle_options
             subtitle_options = normalize_subtitle_options(subtitle_options, media_type)
+            output_options = normalize_output(output_options, media_type)
+            if preview:
+                return list_formats(url_args)
             output_dir = _prepare_output_dir(output_dir_value)
             tasks = resolve_cli_tasks(
                 url_args,
@@ -612,6 +668,7 @@ def main() -> int:
             print(f"❌ 错误：{error}")
             print(
                 "   用法: python main.py [--audio [--flac | --audio-format FORMAT]] "
+                "[--list-formats] [--quality 1080p] [--codec h264] [--name-template '{title}'] "
                 "[--turbo] [--subtitles] [--auto-subtitles] [--danmaku] [--output-dir PATH] [--items all|1,3-5] <URL1> [URL2] ..."
             )
             return 1
@@ -661,6 +718,7 @@ def main() -> int:
         speed_mode=speed_mode,
         output_dir=output_dir,
         **({"subtitle_options": subtitle_options} if subtitle_options else {}),
+        **({"output_options": output_options} if output_options else {}),
     )
     print_summary(results, media_type=media_type, output_dir=output_dir)
     if failed_inputs:

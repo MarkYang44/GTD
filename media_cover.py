@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import logging
 import secrets
+import shutil
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Literal, Sequence
@@ -58,6 +60,19 @@ def _image_data(path: Path) -> tuple[bytes, str]:
         return data, "image/png"
     if data.startswith(b"\xff\xd8\xff"):
         return data, "image/jpeg"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        # YouTube often supplies WebP. MP4 cover atoms support JPEG or PNG.
+        # Decode only a still frame, without passing any source paths to FFmpeg.
+        result = subprocess.run(
+            [shutil.which("ffmpeg") or "ffmpeg", "-nostdin", "-v", "error",
+             "-protocol_whitelist", "pipe", "-f", "webp_pipe", "-max_pixels", "16777216",
+             "-i", "pipe:0", "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "4",
+             "-f", "image2pipe", "pipe:1"],
+            input=data, capture_output=True, check=True, timeout=12,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if result.stdout.startswith(b"\xff\xd8\xff"):
+            return result.stdout, "image/jpeg"
     raise ValueError(f"unsupported fallback image: {path}")
 
 

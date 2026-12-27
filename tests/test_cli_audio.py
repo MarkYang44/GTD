@@ -13,6 +13,38 @@ from download_errors import DownloadFailure, classify_download_error
 
 
 class CliAudioModeTests(unittest.TestCase):
+    def test_quality_flags_get_the_same_validated_options_as_desktop(self):
+        link = "https://youtu.be/abc00000001"
+        entry = CollectionEntry("1", "Sample", "youtube", link, 1, None, True, None)
+        preview = CollectionPreview("preview", "Sample", "youtube", (entry,), True)
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(sys, "argv", ["main.py", "--quality", "4K", "--codec", "H264",
+                                        "--name-template", "Vlog {title}", "--output-dir", directory, link]), \
+             patch("main.resolve_collection", return_value=preview), \
+             patch("main.download_tasks", return_value=[]) as download, \
+             patch("main.print_summary"), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli_main.main(), 0)
+        self.assertEqual(download.call_args.kwargs["output_options"],
+                         {"quality": "2160p", "codec": "h264", "template": "Vlog {title}"})
+        for args in (["--quality"], ["--quality", "720p", "--quality", "1080p"],
+                     ["--codec", "--name-template", "{title}"]):
+            with self.assertRaises(ValueError):
+                cli_main.split_output_flags(args)
+
+    def test_list_formats_has_no_filesystem_or_download_side_effects(self):
+        link = "https://youtu.be/abc00000001"
+        source = {"variants": [dict(quality="720p", resolution="1280×720", codec="h264", bytes=1048576, fps=30)]}
+        entry = CollectionEntry("1", "Sample", "youtube", link, 1, None, True, None, source=source)
+        preview = CollectionPreview("preview", "Sample", "youtube", (entry,), True)
+        log = io.StringIO()
+        with patch.object(sys, "argv", ["main.py", "--list-formats", link]), \
+             patch("main.resolve_collection", return_value=preview), patch("main._prepare_output_dir") as prepare, \
+             patch("main.download_tasks") as download, contextlib.redirect_stdout(log):
+            self.assertEqual(cli_main.main(), 0)
+        download.assert_not_called()
+        prepare.assert_not_called()
+        self.assertIn("1280×720  H.264  30 fps  ≈1.0 MiB", log.getvalue())
+
     def test_partial_inputs_continue_skip_aliases_and_return_nonzero(self):
         link = "https://youtu.be/abc00000001"
         alias = "https://www.youtube.com/watch?v=abc00000001"

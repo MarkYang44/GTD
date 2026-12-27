@@ -628,11 +628,20 @@ input[type="checkbox"]:disabled { cursor: default; }
   .property:hover:not(:disabled) { border-color: var(--line-strong); background: var(--raised); }
 }
 #composer-submit { min-width: var(--button-width); margin-inline-start: auto; }
+.composer[data-mode="links"] :is(#composer-folder, #composer-tracks, #composer-output, #composer-format) {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.composer[data-mode="links"] .composer-bar { flex-wrap: nowrap; }
+#composer-output[data-custom="true"] { color: var(--accent); background: var(--accent-muted); }
 #composer-submit .button-spinner, #composer-submit[data-busy="true"] .button-icon { display: none; }
 #composer-submit[data-busy="true"] .button-spinner { display: block; }
 .composer-hint { min-height: 17px; padding-inline: var(--space-6); color: var(--subtle); font-size: var(--type-caption); }
 /* bp:composer-medium */ @container (max-width: 880px) {
   .composer-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .composer[data-mode="links"] .composer-bar { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .composer[data-mode="links"] .composer-bar > * { grid-column: span 3; }
+  .composer[data-mode="links"] .composer-bar > :where(#composer-media, #composer-output, #composer-format, #composer-tracks) { grid-column: span 4; }
   .composer-spacer { display: none; }
   .composer-bar > :is(.property, .button, .segmented) { width: 100%; max-width: none; justify-content: center; }
   .segmented.compact { flex-wrap: nowrap; }
@@ -641,6 +650,8 @@ input[type="checkbox"]:disabled { cursor: default; }
 }
 /* bp:composer-small */ @container (max-width: 580px) {
   .composer-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .composer[data-mode="links"] .composer-bar > :is(.property, .segmented, .button) { grid-column: span 6; }
+  .composer[data-mode="links"] .composer-bar #composer-folder { grid-column: 1 / -1; }
   .composer[data-mode="file"] #composer-submit { grid-column: 1 / -1; }
   .segmented.compact label > span > .icon { display: none; }
 }
@@ -1118,7 +1129,8 @@ dialog[data-closing]::backdrop { animation: backdrop-out 150ms ease-out forwards
 .entry-meta { color: var(--muted); font-size: var(--type-caption); }
 .collection-entry[data-available="false"] .entry-title { color: var(--muted); }
 .entry-reason { color: var(--danger); }
-.entry-reason:not(:first-child)::before { content: "·"; margin-inline: var(--space-6); color: var(--subtle); }
+.entry-meta > span + span:not(.entry-name)::before { content: "·"; margin-inline: var(--space-6); color: var(--subtle); }
+.entry-name { display: block; overflow-wrap: anywhere; font-family: var(--mono); }
 .collection-entry[data-match] .entry-reason { color: var(--muted); }
 .collection-entry[data-match="missing"] .entry-reason { color: var(--warning); }
 .collection-empty { padding: 26px var(--space-20); color: var(--muted); font-size: var(--type-label); text-align: center; }
@@ -1126,6 +1138,74 @@ dialog[data-closing]::backdrop { animation: backdrop-out 150ms ease-out forwards
   .collection-entry[data-available="true"]:hover { background: var(--raised); }
 }
 .dialog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); padding: 14px var(--space-20); border-top: 1px solid var(--line); }
+
+/* Keep the apply button and validation visible at the minimum desktop height. */
+#output-dialog :is(.dialog-top, .dialog-actions) { flex: none; align-items: center; padding: var(--space-12) var(--space-20); }
+#output-dialog .dialog-top { border-bottom: 1px solid var(--line); }
+.output-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-inline: var(--space-20); }
+.output-group { padding-block: var(--space-16); min-width: 0; font-size: var(--type-label); }
+.output-group + .output-group { border-top: 1px solid var(--line); }
+.output-group > * + * { margin-top: var(--space-8); }
+.output-group > label:not(.check), .output-fields label > span, .output-group summary { display: block; font-weight: var(--weight-label); }
+.output-group summary { display: list-item; color: var(--accent); cursor: pointer; }
+.output-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8); }
+.output-row :is(select, input[type="text"], .path, p) { flex: 1 1 var(--button-width); min-width: 0; }
+.output-row .path { font-size: var(--type-caption); overflow-wrap: anywhere; white-space: normal; }
+.output-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10em), 1fr)); gap: var(--space-12); }
+.output-fields > label { min-width: 0; }
+.output-fields label > span { margin-bottom: var(--space-6); }
+.output-group select {
+  /* Native WebKit popup buttons keep a long option's intrinsic width even
+     when the control shrinks. Keep the native picker and size its field here. */
+  contain: layout;
+  height: var(--primary-height);
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+#output-source:not([hidden]) + #output-inspect-status, #output-inspect-status[data-error="true"] { flex-basis: 100%; }
+#output-estimate { color: var(--accent); font-weight: var(--weight-label); font-variant-numeric: tabular-nums; }
+#output-estimate[data-warning="true"] { color: var(--warning); }
+#output-rows { padding-top: var(--space-8); }
+#output-variants p { margin-top: var(--space-6); }
+.output-variant {
+  display: block;
+  width: 100%;
+  text-align: start;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-small);
+  min-height: var(--control-height);
+  padding: var(--space-6) var(--space-8);
+  font-variant-numeric: tabular-nums;
+}
+button.output-variant:hover { background: var(--raised); }
+.output-variant[data-active] { color: var(--accent); background: var(--accent-muted); border-radius: var(--radius-small); }
+#output-template, #template-example { font-family: var(--mono); }
+#template-example { overflow-wrap: anywhere; user-select: text; }
+#output-tokens { display: flex; flex-wrap: wrap; gap: var(--space-6); }
+#output-tokens button {
+  color: var(--accent);
+  background: var(--raised);
+  padding: var(--space-4) var(--space-8);
+  min-height: var(--action-size);
+  font-weight: var(--weight-medium);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+}
+#output-tokens button:is(:hover, :focus-visible) { border-color: var(--accent-line); background: var(--accent-muted); }
+#output-dialog [data-error="true"], #output-error, #preset-delete { color: var(--danger); }
+#output-error { flex-basis: 100%; overflow-wrap: anywhere; max-height: 5em; overflow: auto; font-size: var(--type-label); }
+#output-reset { margin-inline-end: auto; }
+/* bp:compact */ @media (max-width: 600px) {
+  #output-dialog :is(.dialog-top, .dialog-actions), .output-body { padding-inline: var(--space-12); }
+  .output-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .output-fields > label:first-child { grid-column: 1 / -1; }
+  #preset-name, #output-folder { flex-basis: 100%; }
+}
+@media (pointer: coarse) {
+  #output-dialog :is(button, select, input[type="text"], .check), #output-tokens button { min-height: var(--touch-target); }
+  .output-group summary { padding-block: var(--space-12); }
+}
 .dialog-summary { flex: 1 1 200px; min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--type-caption); text-overflow: ellipsis; white-space: nowrap; }
 
 /* Drop overlay */

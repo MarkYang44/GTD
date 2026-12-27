@@ -450,6 +450,7 @@
     const control = downloadControls[mediaType];
     control.card.setAttribute("aria-busy", String(disabled));
     control.textarea.disabled = disabled;
+    control.outputPanel?.setBusy(disabled);
     control.downloadButton.disabled = disabled;
     control.clearButton.disabled = disabled || countUrlLines(control.textarea.value) === 0;
     control.downloadDirInput.disabled = disabled;
@@ -609,7 +610,44 @@
     element.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block });
   }
 
-  async function startDownload(mediaType) {
+  function readPreferences(mediaType) {
+    const control = downloadControls[mediaType];
+    return {
+      subtitleOptions: mediaType === "video" ? {
+        subtitles: videoSubtitlesToggle.checked,
+        automatic: videoSubtitlesToggle.checked && videoAutomaticCaptionsToggle.checked,
+        danmaku: videoDanmakuToggle.checked,
+      } : null,
+      speedMode: control.turboToggle.checked ? "turbo" : "standard",
+      audioFormat: mediaType === "audio" ? document.querySelector('input[name="audioFormat"]:checked').value : "mp3",
+      downloadDir: control.downloadDirInput.value.trim(),
+    };
+  }
+
+  function initOutputControls() {
+    if (!window.GtdOutput) return;
+    for (const [kind, control] of Object.entries(downloadControls)) {
+      control.outputPanel = window.GtdOutput.init(kind, control, {
+        tr, preview: () => startDownload(kind, true), read: () => readPreferences(kind),
+        apply(item) {
+          control.turboToggle.checked = aria2Available && item.speedMode === "turbo";
+          control.downloadDirInput.value = item.downloadDir || "";
+          if (kind === "video") {
+            videoSubtitlesToggle.checked = !!item.subtitleOptions?.subtitles;
+            videoAutomaticCaptionsToggle.disabled = !videoSubtitlesToggle.checked;
+            videoAutomaticCaptionsToggle.checked = videoSubtitlesToggle.checked && !!item.subtitleOptions?.automatic;
+            videoDanmakuToggle.checked = !!item.subtitleOptions?.danmaku;
+          } else {
+            const choice = control.formatInputs.find(input => input.value === item.audioFormat);
+            if (choice) choice.checked = true;
+          }
+          renderDownloadDirectoryHistories();
+        },
+      });
+    }
+  }
+
+  async function startDownload(mediaType, inspect = false) {
     const control = downloadControls[mediaType];
     if (!control || isPreparing(control)) return;
     clearNotice(control.notice);
@@ -624,24 +662,14 @@
       return;
     }
 
-    const speedMode = control.turboToggle.checked ? "turbo" : "standard";
-    const audioFormat = mediaType === "audio"
-      ? document.querySelector('input[name="audioFormat"]:checked').value
-      : "mp3";
-
     // Settings are captured now; the card stays disabled until the server answers.
     const settings = {
       inputs: urls,
       source: control.textarea.value,
       mediaType,
-      subtitleOptions: mediaType === "video" ? {
-        subtitles: videoSubtitlesToggle.checked,
-        automatic: videoSubtitlesToggle.checked && videoAutomaticCaptionsToggle.checked,
-        danmaku: videoDanmakuToggle.checked,
-      } : null,
-      speedMode,
-      audioFormat,
-      downloadDir: control.downloadDirInput.value.trim(),
+      inspect,
+      ...readPreferences(mediaType),
+      outputOptions: control.outputPanel?.output(),
     };
     clearNotice(taskNotice);
     setCardPhase(mediaType, "parsing");
@@ -654,6 +682,8 @@
     let preview;
     try {
       const body = { inputs };
+      if (settings.outputOptions) body.output_options = settings.outputOptions;
+      if (control.inspection?.source === settings.source) body.reuse_preview_id = control.inspection.id;
       if (mediaType === "audio") Object.assign(body, {media_type: mediaType, audio_format: settings.audioFormat});
       if (settings.subtitleOptions && Object.values(settings.subtitleOptions).some(Boolean)) body.subtitle_options = settings.subtitleOptions;
       const response = await fetch("/api/preview", {
@@ -672,7 +702,9 @@
       showNotice(control.notice, () => tr("网络错误：", "Network error: ") + error.message);
       return;
     }
-    if (!preview.requires_selection) {
+    control.inspection = settings.inspect && !preview.entries.some(entry => entry.error_code && entry.error_code !== "FORMAT_UNAVAILABLE")
+      ? {source: settings.source, id: preview.preview_id} : null;
+    if (!preview.requires_selection && !settings.inspect) {
       await submitDownload(preview, settings, selectableEntryIds(preview));
       return;
     }
@@ -717,6 +749,7 @@
   }
 
   function previewReason(entry, mediaType, position) {
+    if (entry.error_code === "FORMAT_UNAVAILABLE") return tr("没有符合条件的格式，请提高画质上限或选择原画。", "Raise the quality limit or use Best quality.");
     if (entry.error_code) return localizedError({error_code: entry.error_code, message: entry.unavailable_reason}).message;
     if (entry.duplicate === "active") return tr("已在队列中", "Already in the queue");
     if (entry.duplicate === "repeated") return tr("本批重复 · 可勾选再次下载", "Repeated · Select to download again");
@@ -734,7 +767,7 @@
     collectionPreviewList.innerHTML = visibleEntries.map((entry, index) => {
       const selectable = entry.selectable === true;
       const checked = selectable && collectionSelectedIds.has(entry.id);
-      const title = entry.error_code ? tr("第 {n} 条链接", "Link {n}", {n: entry.input_index})
+      const title = entry.error_code && entry.error_code !== "FORMAT_UNAVAILABLE" ? tr("第 {n} 条链接", "Link {n}", {n: entry.input_index})
         : !entry.title_is_generated && entry.title ? entry.title : tr("第 {n} 项", "Item {n}", {n: entry.position || index + 1});
       const thumbnail = entry.thumbnail
         ? `<img class="collection-thumb" src="${escHtml(entry.thumbnail)}" alt="" loading="lazy">`
@@ -745,7 +778,8 @@
           ${thumbnail}
           <span class="collection-entry-copy">
             <span class="collection-entry-title">${escHtml(title)}</span>
-            <span class="collection-entry-meta">${escHtml(previewReason(entry, mediaType, entry.position || index + 1))}</span>
+            <span class="collection-entry-meta">${escHtml([previewReason(entry, mediaType, entry.position || index + 1),
+              window.GtdOutput?.describe(entry, tr)].filter(Boolean).join(" · "))}</span>
           </span>
         </label>`;
     }).join("");
@@ -856,6 +890,7 @@
     if (settings.subtitleOptions && Object.values(settings.subtitleOptions).some(Boolean)) {
       payload.subtitle_options = settings.subtitleOptions;
     }
+    if (settings.outputOptions) payload.output_options = settings.outputOptions;
     return payload;
   }
 
@@ -1508,5 +1543,6 @@
   document.addEventListener("gtd:languagechange", refreshDownloadLanguage);
   initializeUrlInputs();
   initializeDownloadDirectoryHistory();
+  initOutputControls();
   loadCapabilities();
   initializeBatchHistory();

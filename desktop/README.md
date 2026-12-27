@@ -70,6 +70,12 @@ The native executable supports `--smoke-test`. It initializes the WebView, start
 
 Animate only transform and opacity, keep hover styles behind `(hover: hover) and (pointer: fine)`, and avoid features WebKit 16.6 lacks, such as the popover API, CSS nesting and `@starting-style`.
 
+## Output profiles
+
+`desktop/ui/output.js` edits a draft. The composer sends non-default choices in `output_options`. `POST /api/output-plan` validates a template against a local example or a selected, unexpired preview entry. Only explicit link inspection calls the extractor. Reusing a preview requires the same ordered input list. Stream URLs and extractor headers stay out of the format list and the saved settings.
+
+`media_profile.py` applies quality limits and codec preferences to yt-dlp's existing selectors. `output_planning.py` estimates stream sizes and `file_naming.py` builds a single filename stem. The downloader writes a private working file and claims its final name after processing. The Rust smoke test checks the bundled planner and a preset settings round trip in a temporary profile. `tests/test_desktop_transfer.py` serves two local MP4 files and verifies that all three platform paths fetch only the selected resolution.
+
 ## GitHub Actions and versioning
 
 The **Desktop packages** workflow supports manual dispatch from Actions. A manual run produces test artifacts for both architectures. A push of a tag matching `v*` runs the same builds and publishes a GitHub Release after both builds and smoke tests pass. Artifact checksums are verified before publication.

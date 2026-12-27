@@ -64,7 +64,7 @@ fn allowed(path: &str, post: bool) -> bool {
         (true, ["", "api", "desktop", "cookies" | "cookie-check" | "extract" | "batch-action"]) => {
             true
         }
-        (true, ["", "api", "preview" | "download"]) => true,
+        (true, ["", "api", "preview" | "output-plan" | "download"]) => true,
         (false, ["", "api", "capabilities" | "batches"]) => true,
         (false, ["", "api", "batch", batch]) => id(batch),
         (true, ["", "api", "batch", batch, "retry-failed"]) => id(batch),
@@ -326,6 +326,8 @@ mod tests {
         let id = "37a9154304876b0bfefcfbc406021da7";
         assert!(allowed("/api/desktop/settings", false));
         assert!(allowed("/api/desktop/settings", true));
+        assert!(allowed("/api/output-plan", true));
+        assert!(!allowed("/api/output-plan", false));
         assert!(allowed("/api/desktop/cookie-check", true));
         assert!(!allowed("/api/desktop/cookie-check", false));
         for name in ["diagnostics", "updates"] {

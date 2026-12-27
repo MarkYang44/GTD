@@ -2,6 +2,7 @@
 import { errorParts } from "./strings.js";
 import { $, closeDialog, element, fillCallout, openDialog, reconcile, setText } from "./ui.js";
 import { platformName } from "./tasks.js";
+import { describeVariant, outputSummary } from "./output-values.js";
 import { defaultFolder, startDownload } from "./service.js";
 import { state, t } from "./store.js";
 
@@ -29,11 +30,12 @@ function notice(message) {
 }
 
 function entryName(entry) {
-  if (entry.error_code) return t("failedInput", { index: entry.input_index });
+  if (entry.error_code && entry.error_code !== "FORMAT_UNAVAILABLE") return t("failedInput", { index: entry.input_index });
   return entry.title_is_generated || !entry.title ? t("untitledItem", { position: entry.position }) : entry.title;
 }
 
 function entryReason(entry) {
+  if (entry.error_code === "FORMAT_UNAVAILABLE") return t("limitUnavailable");
   if (entry.duplicate) return t(`match_${entry.duplicate}`);
   if (entry.error_code) return errorParts({ error_code: entry.error_code, message: entry.unavailable_reason }, state.language).message;
   if (entry.selectable) return "";
@@ -112,6 +114,7 @@ export function renderCollection() {
   $("collection-search").closest(".search-field").hidden = result.entries.length < 8;
   const summary = [t(options.media_type === "audio" ? "audio" : "video")];
   if (options.media_type === "audio") summary.push(t(`formatLabel_${options.audio_format}`));
+  else if (options.output_options) summary.push(outputSummary(options.output_options, t));
   if (options.subtitle_options?.subtitles) summary.push(t(options.subtitle_options.automatic ? "summaryAutomatic" : "summarySubtitles"));
   if (options.subtitle_options?.danmaku) summary.push(t("summaryDanmaku"));
   if (options.speed_mode === "turbo") summary.push(t("summaryTurbo"));
@@ -165,6 +168,9 @@ function refresh() {
       view.meta.dataset.key = metaKey;
       view.meta.replaceChildren();
       if (entry.platform !== "unknown") view.meta.append(element("span", "", platformName(entry.platform, t)));
+      if (entry.variant) view.meta.append(element("span", "", describeVariant(entry.variant, t)));
+      if (entry.codec_fallback) view.meta.append(element("span", "entry-reason", t("codecFallback")));
+      if (entry.filename) view.meta.append(element("span", "entry-name", entry.filename));
       if (reason) view.meta.append(element("span", "entry-reason", reason));
     }
     nodes.push(view.row);

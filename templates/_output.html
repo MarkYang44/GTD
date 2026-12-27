@@ -1,0 +1,75 @@
+{% macro text(zh, en) -%}
+<span data-guide-copy="zh">{{ zh }}</span><span data-guide-copy="en">{{ en }}</span>
+{%- endmacro %}
+
+{% macro output_controls(kind) %}
+<div class="output-controls">
+  <button class="output-open" id="{{ kind }}OpenOutput" type="button" aria-haspopup="dialog" aria-controls="{{ kind }}Output">
+    {% if kind == "video" %}{{ text("画质、命名与预设", "Quality, naming and presets") }}
+    {% else %}{{ text("命名与预设", "Naming and presets") }}{% endif %}
+    <span class="output-badge" id="{{ kind }}OutputBadge"></span>
+    <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m8 5 5 5-5 5"/></svg>
+  </button>
+  <dialog id="{{ kind }}Output" aria-labelledby="{{ kind }}OutputTitle">
+  <h2 id="{{ kind }}OutputTitle">
+    {% if kind == "video" %}{{ text("视频下载选项", "Video options") }}
+    {% else %}{{ text("音频下载选项", "Audio options") }}{% endif %}
+  </h2>
+  <fieldset class="output-options" id="{{ kind }}OutputFields">
+    <legend class="visually-hidden">{{ text("下载选项", "Download options") }}</legend>
+    <label class="output-label">{{ text("本机预设", "Browser presets") }}
+      <select id="{{ kind }}Preset"></select>
+    </label>
+    {% if kind == "video" %}
+    <div class="output-fields">
+      <label class="output-label">{{ text("画质上限", "Quality limit") }}
+        <select id="videoQuality">
+          <option value="best"></option>
+          <option value="4320p">8K · 4320p</option>
+          <option value="2160p">4K · 2160p</option>
+          {% for q in (1440, 1080, 720, 480, 360, 240, 144) %}<option>{{ q }}p</option>{% endfor %}
+        </select>
+      </label>
+      <label class="output-label">{{ text("优先编码", "Preferred codec") }}
+        <select id="videoCodec">
+          <option value="auto"></option>
+          <option value="h264">H.264</option>
+          <option value="hevc">HEVC</option>
+          <option value="vp9">VP9</option>
+          <option value="av1">AV1</option>
+        </select>
+      </label>
+    </div>
+    <p class="field-hint">{{ text("在上限内优先选取指定编码，缺少时改用其他源编码。", "If unavailable, another source codec is used within the limit.") }}</p>
+    {% endif %}
+    <label class="output-label">{{ text("命名模板", "Filename template") }}
+      <input id="{{ kind }}Template" type="text" autocomplete="off" spellcheck="false" maxlength="120"
+             data-i18n-placeholder-zh="留空使用默认文件名" data-i18n-placeholder-en="Default filename"
+             aria-describedby="{{ kind }}Example">
+    </label>
+    <div class="output-keys">
+      {% for key, zh, en in [('title','标题','Title'),('uploader','作者','Creator'),('index','序号','Number'),
+         ('date','发布日期','Upload date'),('platform','平台','Platform'),('quality','规格','Quality'),
+         ('codec','编码','Codec'),('id','ID','ID')] %}
+      <button type="button" data-token="{{ key }}">{{ text(zh, en) }}</button>
+      {% endfor %}
+    </div>
+    <p class="field-hint output-example" id="{{ kind }}Example" role="status"></p>
+    <div class="output-save">
+      <label class="output-label">{{ text("预设名称", "Preset name") }}
+        <input type="text" autocomplete="off" maxlength="40" id="{{ kind }}PresetName">
+      </label>
+      <button type="button" class="btn btn-secondary" id="{{ kind }}PresetSave">{{ text("保存", "Save") }}</button>
+      <button type="button" class="btn btn-quiet" id="{{ kind }}PresetRemove" hidden>{{ text("移除", "Remove") }}</button>
+    </div>
+    <p class="field-hint">{{ text("预设包含格式、字幕、速度和目录，只保存在此浏览器。", "Presets include format, tracks, speed and folder, saved in this browser only.") }}</p>
+    <p class="field-hint" id="{{ kind }}PresetStatus" role="status" hidden></p>
+  </fieldset>
+  <div class="output-actions">
+    <button type="button" class="btn btn-quiet" id="{{ kind }}Discard">{{ text("取消", "Cancel") }}</button>
+    <button type="button" class="btn btn-secondary" id="{{ kind }}Inspect">{{ text("预览链接", "Preview links") }}</button>
+    <button type="button" class="btn btn-primary" id="{{ kind }}Apply">{{ text("应用", "Apply") }}</button>
+  </div>
+  </dialog>
+</div>
+{% endmacro %}

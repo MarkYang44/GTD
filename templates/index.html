@@ -57,6 +57,7 @@
     </p>
   </section>
 
+  {% from "_output.html" import output_controls %}
   <div class="download-grid">
     <section class="card" id="video-download-card" aria-labelledby="video-card-title">
       <header class="card-header">
@@ -71,6 +72,7 @@
         <span class="url-count" id="videoUrlCount" hidden></span>
       </div>
       <div class="card-options">
+        {{ output_controls("video") }}
         <fieldset class="check-group" id="videoSubtitleControl" aria-describedby="videoSubtitleHint">
           <legend class="visually-hidden"><span data-guide-copy="zh">可切换字幕轨道（可选）</span><span data-guide-copy="en">Switchable subtitle tracks (optional)</span></legend>
           <label class="check-option"><input type="checkbox" id="videoSubtitlesToggle"><span><span data-guide-copy="zh">下载字幕</span><span data-guide-copy="en">Download subtitles</span></span></label>
@@ -122,6 +124,7 @@
         <span class="url-count" id="audioUrlCount" hidden></span>
       </div>
       <div class="card-options">
+        {{ output_controls("audio") }}
         <fieldset class="format-control" id="audioFormatControl">
           <legend class="visually-hidden"><span data-guide-copy="zh">音频输出格式</span><span data-guide-copy="en">Audio output format</span></legend>
           <label class="format-option">
@@ -242,6 +245,7 @@
 
 <script defer src="{{ url_for('static', filename='js/motion.js') }}"></script>
 <script defer src="{{ url_for('static', filename='js/task_api.js') }}"></script>
+<script defer src="{{ url_for('static', filename='js/output.js') }}"></script>
 <script defer src="{{ url_for('static', filename='js/index.js') }}"></script>
 </body>
 </html>

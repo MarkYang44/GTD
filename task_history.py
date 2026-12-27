@@ -19,7 +19,7 @@ _TASK_FIELDS = (
     'id', 'index', 'platform', 'url', 'title', 'position', 'carousel_index', 'media_type',
     'audio_format', 'speed_mode', 'download_dir', 'speed_mode_used',
     'turbo_fallback', 'output_version', 'version_key', 'base_filepath',
-    'status', 'attempt_count', 'subtitle_options',
+    'status', 'attempt_count', 'subtitle_options', 'output_options',
 )
 _RESULT_FIELDS = (
     'platform', 'title', 'filepath', 'filesize', 'media_type',
@@ -40,6 +40,9 @@ def _select(value: dict, fields: tuple[str, ...]) -> dict:
     if 'subtitle_options' in fields and isinstance(value.get('subtitle_options'), dict):
         selected['subtitle_options'] = {key: item for key, item in value['subtitle_options'].items()
                                         if key in ('subtitles', 'automatic', 'danmaku') and type(item) is bool}
+    if 'output_options' in fields and isinstance(value.get('output_options'), dict):
+        selected['output_options'] = {key: item for key, item in value['output_options'].items()
+                                      if key in ('quality', 'codec', 'template') and isinstance(item, str)}
     if 'subtitle_warnings' in fields and isinstance(value.get('subtitle_warnings'), list):
         selected['subtitle_warnings'] = [item[:500] for item in value['subtitle_warnings'][:20] if isinstance(item, str)]
     return selected

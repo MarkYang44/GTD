@@ -182,6 +182,21 @@ class RealContainerCoverTests(unittest.TestCase):
         self.assertEqual(ID3(media).getall("APIC")[0].data, source_cover.read_bytes())
         chooser.assert_not_called()
 
+    def test_webp_source_is_embedded_as_jpeg_without_altering_original(self):
+        from mutagen.id3 import ID3
+
+        media = self._audio_fixture(".mp3")
+        source = self.root / "一帧.webp"
+        # A single 1×1 WebP frame. The packaged FFmpeg needs a decoder only.
+        payload = bytes.fromhex("52494646220000005745425056503820160000003001009d012a010001000ec0fe25a400037000000000")
+        source.write_bytes(payload)
+        chooser = Mock()
+        outcome = ensure_media_cover(media, source_cover=source, chooser=chooser)
+        self.assertEqual(outcome, CoverOutcome(True, "source", None))
+        self.assertTrue(ID3(media).getall("APIC")[0].data.startswith(b"\xff\xd8\xff"))
+        self.assertEqual(source.read_bytes(), payload)
+        chooser.assert_not_called()
+
     def test_corrupt_local_source_cover_warns_then_uses_fallback(self):
         media = self._audio_fixture(".mp3")
         corrupt = self.root / "source.webp"
