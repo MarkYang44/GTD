@@ -123,20 +123,23 @@ async fn smoke_test(connection: Connection, runtime: &Path, root: &Path) -> Resu
         "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1\tSID\ttest\n",
     )
     .map_err(|e| e.to_string())?;
-    connection
+    let import = connection
         .api(
             "/api/desktop/cookies",
             Some(json!({"platform":"youtube", "path":expired})),
         )
         .await?;
+    if import["rejected"] != "expired" {
+        return Err("An expired cookie file was not rejected.".into());
+    }
     let check = connection
         .api(
             "/api/desktop/cookie-check",
             Some(json!({"inputs":["https://youtu.be/example"]})),
         )
         .await?;
-    if check["checks"] != json!([{"platform":"youtube", "status":"expired"}]) {
-        return Err("Cookie preflight did not detect an expired session.".into());
+    if check["checks"] != json!([{"platform":"youtube", "status":"missing"}]) {
+        return Err("Cookie preflight found a rejected session.".into());
     }
     let input = root.join("媒体 smoke test.mp4");
     let ffmpeg = media_tool(runtime, "ffmpeg");

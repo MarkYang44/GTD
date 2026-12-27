@@ -1223,7 +1223,19 @@ dialog[data-closing]::backdrop { animation: backdrop-out 150ms ease-out forwards
   .settings-group { padding-inline: var(--space-12); }
   .banner, .global-notice { margin-inline: var(--space-12); }
   .selection-bar, .toasts { bottom: calc(var(--nav-height) + 12px + env(safe-area-inset-bottom)); }
-  .selection-bar { width: 100%; flex-wrap: wrap; }
+  .selection-bar {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: var(--space-4) var(--space-8);
+    padding: var(--space-6) var(--space-8);
+  }
+  .selection-bar .link-button { grid-column: 2; grid-row: 1; min-height: var(--touch-target); }
+  .selection-clear { grid-column: 3; grid-row: 1; width: var(--touch-target); height: var(--touch-target); }
+  .selection-actions { grid-column: 1 / -1; grid-row: 2; }
+  .selection-actions:empty { display: none; }
+  .selection-actions .button { flex: 1 1 auto; min-height: var(--touch-target); }
+  body[data-selecting] .view-body { padding-bottom: calc(var(--nav-height) + 180px + env(safe-area-inset-bottom)); }
   body[data-selecting] .toasts { bottom: calc(var(--nav-height) + 144px + env(safe-area-inset-bottom)); }
   html { scroll-padding-bottom: calc(var(--nav-height) + var(--space-16) + env(safe-area-inset-bottom)); }
 }

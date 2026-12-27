@@ -51,6 +51,10 @@
     const nav = document.querySelector(".sidebar");
     if (getComputedStyle(nav).position === "fixed" && box(el).bottom > box(nav).top)
       issues.add("selection covers bottom navigation");
+    const clear = box(el.querySelector(".selection-clear"));
+    const count = box(el.querySelector(".selection-count"));
+    if (clear.top > count.bottom || clear.bottom < count.top)
+      issues.add("clear selection detached from count");
   }
   if (all("#history-feedback, #taskNotice").length) issues.add("unexpected history error");
   if (all("#submit-collection").length && Math.abs(box(document.querySelector("#submit-collection")).top -

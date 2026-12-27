@@ -202,8 +202,8 @@ export async function saveSettings(patch) {
   return settings;
 }
 
-export async function setCookies(platform, path, validate = false) {
-  const body = validate ? { platform, path, validate } : { platform, path };
+export async function setCookies(platform, path) {
+  const body = path === null ? { platform, path } : { platform, path, validate: true };
   const settings = await api("/api/desktop/cookies", body);
   if (settings.rejected) return settings.rejected;
   update(s => applySettings(s, settings));

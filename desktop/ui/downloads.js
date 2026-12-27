@@ -229,10 +229,10 @@ export function setScope(scope) {
 }
 
 export function initDownloads(shared) {
-  handlers = shared;
+  handlers = shared.taskHandlers("downloads");
   const selection = state.downloads.selected;
   list = new TaskList($("downloads-list"), {
-    ...shared.taskHandlers("downloads"),
+    ...handlers,
     onSelect: (tasks, checked) => update(s => {
       for (const task of tasks) {
         if (checked) s.downloads.selected.add(taskKey(task));
@@ -244,8 +244,8 @@ export function initDownloads(shared) {
     onMore: () => update(s => { s.downloads.limit += PAGE_SIZE; }),
   });
   bar = new SelectionBar($("downloads-selection"), {
-    onAction: (action, tasks) => shared.onAction(action, tasks, "downloads"),
-    onDismiss: tasks => shared.onDismiss(tasks, true),
+    onAction: handlers.onAction,
+    onDismiss: handlers.onDismiss,
     onSelect: tasks => update(s => { for (const task of tasks) s.downloads.selected.add(taskKey(task)); }),
     onClearSelection: () => update(s => s.downloads.selected.clear()),
   });

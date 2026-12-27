@@ -28,7 +28,7 @@ BRIDGE = r"""
     window.calls.push({command, args});
     if (command === 'renderer_ready') return null;
     if (command === 'pick_path') {
-      return {folder: '/media/新的目录', video: '/Users/GTD/input 片.mp4', cookie: window.nextCookie || '/Users/GTD/cookies.txt'}[args.kind];
+      return {folder: '/media/新的目录', video: '/Users/GTD/input 片.mp4', cookie: window.nextCookie === undefined ? '/Users/GTD/cookies.txt' : window.nextCookie}[args.kind];
     }
     if (command === 'reveal_path' || command === 'open_link') return null;
     switch (args.path) {
@@ -36,7 +36,8 @@ BRIDGE = r"""
         Object.assign(settings, args.body);
         return structuredClone(settings);
       case '/api/desktop/cookie-check':
-        return {checks: structuredClone(window.cookieChecks || [])};
+        return {checks: structuredClone((window.cookieChecks || []).filter(
+          item => !args.body.platforms || args.body.platforms.includes(item.platform)))};
       case '/api/desktop/cookies':
         if (args.body.validate && window.rejectImport) return {rejected: window.rejectImport};
         if (String(args.body.path).includes('broken')) {
@@ -149,6 +150,14 @@ RICH_BRIDGE = r"""
 """
 
 
+BULK_BRIDGE = RICH_BRIDGE.replace("const batches = [live, old];", """
+  live.tasks = Array.from({length: 81}, (_, i) => ({
+    ...live.tasks[2], id: 'fail' + i, title: 'Bulk ' + i, position: i + 1,
+  }));
+  const batches = [live, old];
+""")
+
+
 class DesktopWorkspaceTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -183,6 +192,102 @@ class DesktopWorkspaceTest(unittest.TestCase):
 
     def call_body(self, path, page=None):
         return (page or self.page).evaluate("(path) => window.calls.findLast(call => call.args.path === path).args.body", path)
+
+    def test_regression_retry_uses_current_search_even_when_count_is_unchanged(self):
+        page = self.open(RICH_BRIDGE)
+        titles = page.locator("#downloads-list .task-title")
+        expect(titles).to_have_count(6)
+        for query, title in (("Locked", "Locked clip"), ("Rate limited", "Rate limited song")):
+            page.locator("#downloads-search").fill(query)
+            expect(titles).to_have_text([title])
+        page.get_by_role("button", name="Retry all (1)").click()
+        expect(page.get_by_text("Retrying 1 task.")).to_be_visible()
+        self.assertEqual(self.call_body("/api/desktop/batch-action", page), {
+            "action": "retry", "tasks": [{"batch_id": "old", "task_id": "busy"}],
+        })
+
+    def test_regression_dismiss_all_and_selected_can_be_undone(self):
+        page = self.open(RICH_BRIDGE)
+        page.locator("#nav-attention").click()
+        titles = page.locator("#downloads-list .task-title")
+        expect(titles).to_have_count(2)
+        page.get_by_role("checkbox", name="Select Locked clip").check(force=True)
+        page.get_by_role("button", name="Dismiss (1)").click()
+        expect(titles).to_have_text(["Rate limited song"])
+        expect(page.locator("#downloads-selection")).to_be_hidden()
+        page.get_by_role("button", name="Undo").click()
+        expect(titles).to_have_count(2)
+        expect(page.get_by_role("button", name="Undo")).to_have_count(0)
+        page.get_by_role("button", name="Dismiss all").click()
+        expect(titles).to_have_count(0)
+        page.get_by_role("button", name="Undo").click()
+        expect(titles).to_have_count(2)
+
+    def test_regression_select_all_includes_unrendered_matches_only(self):
+        page = self.open(BULK_BRIDGE)
+        page.locator("#downloads-search").fill("Bulk")
+        tasks = page.locator("#downloads-list .task-row")
+        expect(tasks).to_have_count(80)
+        group = page.locator("#downloads-list .group-check")
+        group.check(force=True)
+        bar = page.locator("#downloads-selection")
+        expect(bar).to_contain_text("81 selected")
+        expect(group).to_be_checked()
+        tasks.first.locator("input").uncheck(force=True)
+        expect(group).to_have_js_property("indeterminate", True)
+        group.check(force=True)
+        group.uncheck(force=True)
+        expect(bar).to_be_hidden()
+        tasks.first.locator(".task-main").press("ControlOrMeta+a")
+        expect(bar).to_contain_text("81 selected")
+        page.locator("#downloads-list .show-more").click()
+        expect(tasks).to_have_count(81)
+        expect(tasks.last.locator("input")).to_be_checked()
+        bar.get_by_role("button", name="Retry (81)").click()
+        page.wait_for_function("calls.some(c => c.args.path === '/api/desktop/batch-action')")
+        refs = self.call_body("/api/desktop/batch-action", page)["tasks"]
+        self.assertCountEqual(refs, [{"batch_id": "live", "task_id": f"fail{i}"} for i in range(81)])
+
+    def test_regression_settings_reject_unverified_replacement(self):
+        page = self.page
+        page.get_by_role("button", name="Settings", exact=True).click()
+        page.get_by_role("button", name="Import YouTube cookies").click()
+        row = page.locator('.cookie-row[data-platform="youtube"]')
+        expect(row).to_have_attribute("data-installed", "true")
+        for status, reason in (("expired", "expired"), ("unknown", "verify sign-in")):
+            page.evaluate("status => window.rejectImport = status", status)
+            row.get_by_role("button", name="Replace YouTube cookies").click()
+            expect(row.locator(".callout")).to_contain_text(reason)
+            self.assertTrue(self.call_body("/api/desktop/cookies")["validate"])
+            expect(row).to_have_attribute("data-installed", "true")
+
+    def test_regression_cookie_dialog_keeps_platform_focus_and_announces_result(self):
+        page = self.page
+        page.set_viewport_size({"width": 680, "height": 550})
+        page.evaluate("""window.cookieChecks = [
+            {platform:'youtube',status:'expired'}, {platform:'instagram',status:'unknown'},
+            {platform:'bilibili',status:'missing'}]""")
+        page.locator("#composer-links").fill("https://youtu.be/abcdefghijk\nhttps://instagram.com/p/demo/\nhttps://b23.tv/demo")
+        page.locator("#composer-submit").click()
+        dialog = page.locator("#cookie-check")
+        recheck = dialog.get_by_role("button", name="Check Instagram again")
+        recheck.press("Enter")
+        expect(recheck).to_be_focused()
+        expect(dialog.get_by_role("status")).to_contain_text("Instagram")
+        page.evaluate("window.cookieChecks[1].status = 'expired'")
+        recheck.press("Enter")
+        replace = dialog.get_by_role("button", name="Replace Instagram cookies")
+        expect(replace).to_be_focused()
+        page.evaluate("window.nextCookie = null")
+        replace.press("Enter")
+        expect(replace).to_be_focused()
+        page.evaluate("window.nextCookie = '/Users/GTD/cookies.txt'; window.rejectImport = 'invalid'")
+        replace.press("Enter")
+        expect(dialog.get_by_role("status")).to_contain_text("File not saved for Instagram")
+        expect(replace).to_be_focused()
+        page.evaluate("window.rejectImport = null")
+        replace.press("Enter")
+        expect(dialog.get_by_role("button", name="Import Bilibili cookies")).to_be_focused()
 
     def test_cookie_check_before_preview_and_validated_replacement(self):
         page = self.page

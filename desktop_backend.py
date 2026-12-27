@@ -222,17 +222,17 @@ def create_desktop_app(data_dir: Path, download_dir: Path, token: str):
         if not isinstance(body, dict):
             return _error("INVALID_REQUEST", "需要 JSON 对象 / Expected a JSON object.")
         platform, source = body.get("platform"), body.get("path")
-        if (not isinstance(platform, str) or platform not in PLATFORM_NAMES
+        if ("path" not in body or not isinstance(platform, str) or platform not in PLATFORM_NAMES
                 or (source is not None and (not isinstance(source, str) or not Path(source).is_absolute()))):
             return _error("INVALID_COOKIES", "请选择平台和文件 / Choose a platform and cookie file.")
         target = settings.cookie_path(platform)
         try:
             if source is not None:
                 text = _read_cookie_file(Path(source))
-                if body.get("validate") is True:
-                    status = check_session(platform, text)
-                    if status != "valid":
-                        return jsonify(rejected=status)
+                # Validate the exact bytes we will store, regardless of the caller's flags.
+                status = check_session(platform, text)
+                if status != "valid":
+                    return jsonify(rejected=status)
             with settings.lock:
                 if source is None:
                     target.unlink(missing_ok=True)

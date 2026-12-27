@@ -47,35 +47,44 @@ function prompt(problems) {
   async function resolveRow(item, importFile) {
     if (busy) return;
     const { platform } = item;
+    const name = platformName(platform, t);
+    const index = problems.filter(entry => entry.status !== "valid").indexOf(item);
     busy = true;
     for (const control of dialog.querySelectorAll("button")) control.disabled = true;
-    let failure = "";
+    let feedback = "";
     message.textContent = t("sessionChecking");
     try {
       if (importFile) {
         const path = await pickPath("cookie");
         if (!path) return;
-        const rejected = await setCookies(platform, path, true);
+        const rejected = await setCookies(platform, path);
         if (rejected) {
-          failure = t("sessionRejected", { platform: platformName(platform, t), reason: t("session_" + rejected) });
+          feedback = t("sessionRejected", { platform: name, reason: t("session_" + rejected) });
           return;
         }
         item.status = "valid";
       } else {
         const { checks } = await checkSessions({ platforms: [platform] });
-        item.status = checks[0].status;
+        item.status = checks.find(check => check.platform === platform)?.status ?? "unknown";
+        if (item.status === "unknown") feedback = t("sessionUnconfirmed", { platform: name });
+        else if (item.status !== "valid") feedback = t("sessionResult", { platform: name, reason: t("session_" + item.status) });
       }
-      if (item.status === "valid") guest.delete(platform);
+      if (item.status === "valid") {
+        guest.delete(platform);
+        feedback = t("sessionVerified", { platform: name });
+      }
       if (problems.every(entry => entry.status === "valid")) dialog.close("continue");
     } catch (error) {
-      failure = formatError(error, state.language);
+      feedback = t("sessionResult", { platform: name, reason: formatError(error, state.language) });
     } finally {
       busy = false;
-      message.textContent = failure;
+      message.textContent = feedback;
       if (dialog.open) {
         cancel.disabled = proceed.disabled = false;
         render();
-        (list.querySelector("button") || cancel).focus();
+        // An unresolved platform stays at its index. A resolved one yields to its next neighbour.
+        const controls = list.querySelectorAll("button");
+        (controls[index] || controls[controls.length - 1] || cancel).focus();
       }
     }
   }
@@ -88,10 +97,13 @@ function prompt(problems) {
       const name = platformName(platform, t);
       const row = element("div", "session-row");
       const copy = element("div", "cookie-copy");
-      copy.append(element("strong", "", name), element("span", "dialog-meta", t("session_" + status)));
+      const detail = element("span", "dialog-meta", t("session_" + status));
+      detail.id = "session-detail-" + platform;
+      copy.append(element("strong", "", name), detail);
       const action = status === "unknown" ? "sessionRecheck" : status === "missing" ? "import" : "replace";
       const control = button(t(action), () => resolveRow(item, status !== "unknown"));
       control.setAttribute("aria-label", t(action + "Cookies", { platform: name }));
+      control.setAttribute("aria-describedby", detail.id);
       row.append(copy, control);
       list.append(row);
     }

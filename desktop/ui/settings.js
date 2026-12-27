@@ -9,6 +9,7 @@ import { state, t } from "./store.js";
 const PLATFORMS = ["youtube", "instagram", "bilibili"];
 const MARKS = { youtube: "YT", instagram: "IG", bilibili: "BL" };
 let busy = false;
+let checking = "";
 let confirmRemove = "";
 let confirmTimer = null;
 let cookieKey = "";
@@ -16,9 +17,10 @@ let shortcutKey = "";
 const cookieErrors = {};
 const select = selector => document.querySelectorAll(selector);
 
-async function change(run, { target = "settings", success } = {}) {
+async function change(run, { target = "settings", success, cookie = "" } = {}) {
   if (busy || state.connection !== "ready") return false;
   busy = true;
+  checking = cookie;
   renderSettings(state, true);
   notice(target, "");
   try {
@@ -26,10 +28,12 @@ async function change(run, { target = "settings", success } = {}) {
     if (success) toast(success, { dismissLabel: t("dismiss") });
     return true;
   } catch (error) {
-    showError(target, error);
+    if (cookie) cookieErrors[cookie] = error;
+    else showError(target, error);
     return false;
   } finally {
     busy = false;
+    checking = "";
     renderSettings(state, true);
   }
 }
@@ -59,19 +63,12 @@ async function updateCookie(platform, path) {
   confirmRemove = "";
   clearTimeout(confirmTimer);
   const name = platformName(platform, t);
-  let failure = null;
-  const saved = await change(async () => {
-    try {
-      await setCookies(platform, path);
-    } catch (error) {
-      failure = error;
-      throw error;
-    }
-  }, { target: "settings", success: t(path ? "cookiesImported" : "cookiesRemoved", { platform: name }) });
-  if (!saved && failure) {
-    notice("settings", "");
-    cookieErrors[platform] = failure;
-    renderCookies(true);
+  await change(async () => {
+    const rejected = await setCookies(platform, path);
+    if (rejected) throw new Error(t("sessionRejected", { platform: name, reason: t("session_" + rejected) }));
+  }, { cookie: platform, success: t(path ? "cookiesImported" : "cookiesRemoved", { platform: name }) });
+  if (document.activeElement === document.body && state.view === "settings") {
+    document.querySelector(`.cookie-row[data-platform="${platform}"] button`)?.focus({ preventScroll: true });
   }
 }
 
@@ -90,7 +87,10 @@ function renderCookies(force = false) {
     mark.setAttribute("aria-hidden", "true");
     const copy = element("div", "cookie-copy");
     const status = element("span", "cookie-status");
-    status.append(icon(installed ? "check-circle" : "key"), element("span", "", t(installed ? "cookieImported" : "cookieMissing")));
+    const pending = checking === id;
+    status.setAttribute("role", "status");
+    status.append(icon(pending ? "clock" : installed ? "check-circle" : "key"),
+      element("span", "", t(pending ? "sessionChecking" : installed ? "cookieImported" : "cookieMissing")));
     copy.append(element("strong", "", platform), status);
     const actions = element("div", "cookie-actions");
     const importButton = button(t(installed ? "replace" : "import"), async () => {
@@ -130,6 +130,7 @@ function renderCookies(force = false) {
     row.append(mark, copy, actions);
     if (cookieErrors[id]) {
       row.append(element("div", "callout"));
+      row.lastElementChild.setAttribute("role", "alert");
       fillCallout(row.lastElementChild, { tone: "error", codeLabel: t("errorCode"), ...errorParts(cookieErrors[id], state.language) });
     }
     return row;

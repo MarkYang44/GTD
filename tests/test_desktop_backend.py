@@ -127,29 +127,41 @@ class DesktopBackendTests(unittest.TestCase):
         target = self.data / "cookies" / "youtube_cookies.txt"
         target.write_text("original")
         candidate = self.root / "校验.txt"
-        body = {"platform": "youtube", "path": str(candidate), "validate": True}
+        body = {"platform": "youtube", "path": str(candidate)}
         def submit():
             return self.client.post("/api/desktop/cookies", headers=self.auth, json=body).json
         candidate.write_text("# HTTP Cookie File\n.bilibili.com\tTRUE\t/\tTRUE\t0\tSESSDATA\tother\n")
         self.assertEqual(submit(), {"rejected": "invalid"})
         get.assert_not_called()
+        body["validate"] = False
+        candidate.write_text("# HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1\tSID\texpired\n")
+        self.assertEqual(submit(), {"rejected": "expired"})
+        get.assert_not_called()
         candidate.write_text("# HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tnew\n")
+        get.return_value.status_code = 429
+        self.assertEqual(submit(), {"rejected": "unknown"})
+        body["validate"] = True
         get.return_value.status_code = 200
         get.return_value.content = b'{"LOGGED_IN":false}'
         self.assertEqual(submit(), {"rejected": "signed_out"})
+        self.assertEqual(self.client.post("/api/desktop/cookies", headers=self.auth,
+                                          json={"platform": "youtube"}).status_code, 400)
         self.assertEqual(target.read_text(), "original")
         get.return_value.content = b'{"LOGGED_IN":true}'
         self.assertTrue(submit()["cookies"]["youtube"])
         self.assertEqual(target.read_text(), candidate.read_text())
 
-    def test_cookie_import_validates_and_keeps_private_copy(self):
+    @patch("desktop_cookie_check.requests.get")
+    def test_cookie_import_validates_and_keeps_private_copy(self, get):
+        get.return_value.status_code = 200
+        get.return_value.content = b'{"LOGGED_IN":true}'
         path = "/api/desktop/cookies"
         cookie = self.root / "导出 cookies.txt"
         cookie.write_text("test", encoding="utf-8")
         self.assertEqual(self.client.post(path, headers=self.auth, json={
             "platform": "youtube", "path": str(cookie),
         }).status_code, 400)
-        cookie.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tname\tvalue\n",
+        cookie.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tvalue\n",
                           encoding="utf-8")
         imported = self.client.post(path, headers=self.auth, json={"platform": "youtube", "path": str(cookie)})
         self.assertTrue(imported.json["cookies"]["youtube"])
@@ -161,7 +173,7 @@ class DesktopBackendTests(unittest.TestCase):
         with patch.dict(os.environ, {"GTD_COOKIE_DIR": str(copy.parent)}):
             snapshot = cookie_input(copy)
             with YoutubeDL({"cookiefile": snapshot, "quiet": True}) as downloader:
-                self.assertEqual(downloader.cookiejar.get_cookie_header("https://www.youtube.com"), "name=value")
+                self.assertEqual(downloader.cookiejar.get_cookie_header("https://www.youtube.com"), "SID=value")
                 removed = self.client.post(path, headers=self.auth, json={"platform": "youtube", "path": None})
                 self.assertFalse(removed.json["cookies"]["youtube"])
         self.assertFalse(copy.exists())

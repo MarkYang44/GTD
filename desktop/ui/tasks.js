@@ -495,7 +495,7 @@ export class TaskList {
     const modifier = isMac ? event.metaKey : event.ctrlKey;
     if (modifier && event.key.toLowerCase() === "a") {
       event.preventDefault();
-      this.handlers.onSelect(this.visible, true);
+      this.handlers.onSelect(this.input.groups.flatMap(group => group.tasks), true);
       return;
     }
     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
@@ -550,12 +550,14 @@ export class TaskList {
     group.heading.hidden = !spec.label;
     group.list.setAttribute("aria-label", spec.label || t("taskList"));
     group.check.setAttribute("aria-label", t("selectGroup", { group: spec.label || t("taskList") }));
-    const actionKey = JSON.stringify([(spec.actions || []).map(action => [action.label, action.disabled])]);
+    // Keep the buttons stable for keyboard focus, but always use the latest filtered tasks.
+    group.currentActions = spec.actions || [];
+    const actionKey = JSON.stringify(group.currentActions.map(action => [action.label, action.icon, action.disabled]));
     if (actionKey !== group.actionKey) {
       group.actionKey = actionKey;
       const focused = group.actions.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
-      group.actions.replaceChildren(...(spec.actions || []).map((action, index) => {
-        const control = button(action.label, action.run, "ghost compact", action.icon);
+      group.actions.replaceChildren(...group.currentActions.map((action, index) => {
+        const control = button(action.label, () => group.currentActions[index].run(), "ghost compact", action.icon);
         control.disabled = Boolean(action.disabled);
         control.dataset.focusKey = `group-action-${index}`;
         return control;
@@ -598,11 +600,12 @@ export class TaskList {
     const created = [];
     for (const spec of shown) {
       const group = this.group(spec, ctx.t);
-      group.tasks = spec.visibleTasks;
+      // Pagination limits DOM nodes, not the scope of the group's select-all control.
+      group.tasks = spec.tasks;
       setText(group.count, String(spec.total ?? spec.tasks.length));
-      const chosen = spec.visibleTasks.filter(task => selected.has(taskKey(task))).length;
-      group.check.checked = chosen > 0 && chosen === spec.visibleTasks.length;
-      group.check.indeterminate = chosen > 0 && chosen < spec.visibleTasks.length;
+      const chosen = group.tasks.filter(task => selected.has(taskKey(task))).length;
+      group.check.checked = chosen > 0 && chosen === group.tasks.length;
+      group.check.indeterminate = chosen > 0 && chosen < group.tasks.length;
       sections.push(group.section);
       const nodes = spec.visibleTasks.map(task => {
         const key = taskKey(task);
@@ -669,7 +672,8 @@ export class SelectionBar {
       ["redownload", "redownloadSelected", "secondary", chosen.filter(task => task.can_redownload)],
     ];
     const dismiss = dismissable ? chosen.filter(task => task.status === "failed" && !isDismissed(taskKey(task))) : [];
-    const key = JSON.stringify([ctx.language, chosen.map(taskKey), groups.map(group => group[3].length), dismiss.length, visible.length, busy]);
+    const key = JSON.stringify([ctx.language, chosen.map(taskKey), groups.map(group => group[3].map(taskKey)),
+      dismiss.map(taskKey), visible.map(taskKey), busy]);
     this.root.setAttribute("aria-label", t("selectionActions"));
     if (key !== this.key) {
       this.key = key;
